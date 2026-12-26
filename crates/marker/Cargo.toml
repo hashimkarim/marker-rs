@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+ftfy.workspace = true
 imgops.workspace = true
 indra.workspace = true
 pdfium.workspace = true

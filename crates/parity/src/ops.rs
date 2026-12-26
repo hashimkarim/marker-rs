@@ -78,6 +78,12 @@ fn run(op: &str, args: &Value, a: &[Array]) -> f64 {
         }
         "dilate" => diff(&imgops::dilate(&a[0].gray(), int("size", 0), int("size", 1)).data, &out.u8()),
         "open" => diff(&imgops::open(&a[0].gray(), int("size", 0), int("size", 1)).data, &out.u8()),
+        "ink" => {
+            let image = a[0].gray();
+            let ink: Vec<u8> = imgops::ink(&image).iter().map(|&v| u8::from(v) * 255).collect();
+            let blank = imgops::is_blank(&image) == args["blank"].as_bool().unwrap();
+            if blank { diff(&ink, &out.u8()) } else { f64::INFINITY }
+        }
         "otsu" => diff(&[imgops::otsu_level(&a[0].gray()) as f64], &out.f64()),
         "shrink_area" => {
             let got = imgops::shrink_area(&a[0].gray(), args["f"].as_f64().unwrap());

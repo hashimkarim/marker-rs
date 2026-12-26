@@ -1,13 +1,15 @@
 //! OpenCV 5.1 (with Intel IPP, as the PyPI wheels ship it) and Pillow
-//! operations, reproduced to the last bit. `parity/imgops.sh` compares every
+//! operations, reproduced to the last bit. `parity/ops.sh` compares every
 //! function here with the Python packages on random images.
 
 mod components;
+mod ink;
 mod morph;
 mod resize;
 mod warp;
 
 pub use components::{Component, connected_components};
+pub use ink::{ink, is_blank};
 pub use morph::{dilate, open, otsu_level};
 pub use resize::{resize_area, resize_linear, shrink_area, widen_linear_f32};
 pub use warp::{Border, Matrix, invert_affine, rotation_matrix, warp_affine};

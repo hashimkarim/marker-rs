@@ -64,19 +64,25 @@ def main():
     parser.add_argument("port", type=Path)
     parser.add_argument("--tol", type=float, default=0.0)
     parser.add_argument("--show", type=int, default=3)
+    parser.add_argument("--differing", type=Path, help="write the names of the files that differ here")
     args = parser.parse_args()
     files = sorted(p.relative_to(args.reference) for p in args.reference.rglob("*.json"))
     same = values = 0
     worst = 0.0
+    differing = []
     jobs = [(args.reference / rel, args.port / rel, args.tol, args.show) for rel in files]
     with ProcessPoolExecutor(int(os.environ.get("PARITY_JOBS", "4"))) as pool:
         for rel, (lines, count, delta, bad) in zip(files, pool.map(compare, jobs)):
             values += count
             worst = max(worst, delta)
             same += not bad
+            if bad:
+                differing.append(f"{rel}\n")
             if lines:
                 print(rel, *lines, sep="\n")
     print(f"{same}/{len(files)} files equal, {values} values, tolerance {args.tol}, largest accepted delta {worst}")
+    if args.differing:
+        args.differing.write_text("".join(differing))
     return 0 if files and same == len(files) else 1
 
 

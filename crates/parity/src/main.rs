@@ -96,6 +96,61 @@ fn indra(path: &Path) -> Result<Value, Error> {
     Ok(pages.into())
 }
 
+/// Size and CRC-32 of an image's pixels.
+fn image_sum(image: &imgops::Rgb) -> Value {
+    let mut crc = !0u32;
+    for byte in image.data.as_flattened() {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ (0xEDB8_8320 & (crc & 1).wrapping_neg());
+        }
+    }
+    json!([image.w, image.h, !crc])
+}
+
+fn formats(span: &marker::schema::SpanText) -> Vec<String> {
+    let mut names: Vec<String> = span.formats.iter().map(|f| format!("{f:?}").to_lowercase()).collect();
+    names.sort();
+    names
+}
+
+fn provider(path: &Path) -> Result<Value, Error> {
+    use marker::providers::{PdfFile, Provider};
+    let config = |key: &str| marker::config::Config::from_iter([(key.to_owned(), json!(true))]);
+    let p = PdfFile::open(path, &config("keep_chars"))?;
+    let strict = PdfFile::open(path, &config("force_ocr"))?;
+    let ids = p.page_range();
+    let (low, high) = (p.images(ids, 96.0)?, p.images(ids, 192.0)?);
+    let page = |(i, &id): (usize, &usize)| {
+        let lines = p.page_lines(id);
+        let span = |b: &marker::schema::Block| {
+            let s = b.span.as_ref().unwrap();
+            json!({
+                "polygon": b.polygon.0, "text": s.text, "font": s.font, "weight": s.font_weight, "size": s.font_size,
+                "from": s.minimum_position, "to": s.maximum_position, "formats": formats(s), "url": s.url,
+                "sup": s.has_superscript, "sub": s.has_subscript,
+            })
+        };
+        let char = |b: &marker::schema::Block| {
+            let (c, at) = b.char.unwrap();
+            json!([c, at, b.polygon.0])
+        };
+        json!({
+            "bbox": p.page_bbox(id).0,
+            "ocr_bbox": strict.page_bbox(id).0,
+            "lines": lines.iter().map(|l| json!({
+                "polygon": l.line.polygon.0, "spans": l.spans.iter().map(span).collect::<Vec<_>>(),
+            })).collect::<Vec<_>>(),
+            "chars": lines.iter().map(|l| l.chars.iter()
+                .map(|s| s.iter().map(char).collect::<Vec<_>>()).collect::<Vec<_>>()).collect::<Vec<_>>(),
+            "refs": p.page_refs(id).iter()
+                .map(|r| json!({"idx": r.idx, "page": r.page, "coord": r.coord})).collect::<Vec<_>>(),
+            "images": [image_sum(&low[i]), image_sum(&high[i])],
+        })
+    };
+    Ok(ids.iter().enumerate().map(page).collect())
+}
+
 fn main() -> Result<(), Error> {
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).is_some_and(|a| a == "ops") {
@@ -110,19 +165,32 @@ fn main() -> Result<(), Error> {
     let run = match stage.as_str() {
         "pdftext" => pdftext,
         "indra" => indra,
+        "provider" => provider,
         _ => return Err(format!("unknown stage {stage}").into()),
     };
     let (input, output) = (Path::new(input), Path::new(output));
-    let mut paths = pdfs(input);
+    let mut paths = if input.is_file() { vec![input.to_owned()] } else { pdfs(input) };
     paths.sort_by_key(|p| std::cmp::Reverse(p.metadata().map_or(0, |m| m.len())));
+    // PDFium's answers can depend on the documents a process opened before
+    let alone = std::env::var_os("PARITY_ALONE").is_some() && !input.is_file();
     let next = AtomicUsize::new(0);
     let jobs = std::env::var("PARITY_JOBS").ok().and_then(|j| j.parse().ok()).unwrap_or(4);
     std::thread::scope(|scope| {
         for _ in 0..jobs {
             scope.spawn(|| {
                 while let Some(path) = paths.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    if input.is_file() {
+                        let value = run(path).unwrap_or_else(|e| json!({"error": e.to_string()}));
+                        std::fs::write(output, serde_json::to_vec(&value).unwrap()).unwrap();
+                        continue;
+                    }
                     let dest = output.join(path.strip_prefix(input).unwrap()).with_extension("json");
                     std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+                    if alone {
+                        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+                        command.arg(stage).arg(path).arg(&dest).status().unwrap();
+                        continue;
+                    }
                     let value = run(path).unwrap_or_else(|e| json!({"error": e.to_string()}));
                     std::fs::write(dest, serde_json::to_vec(&value).unwrap()).unwrap();
                 }

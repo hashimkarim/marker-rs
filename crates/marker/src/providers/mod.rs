@@ -1,9 +1,15 @@
 //! Sources of pages: their images, their text, their links.
 
+mod pdf;
+
+use std::rc::Rc;
+
 use imgops::Rgb;
 
 use crate::Result;
 use crate::schema::{Polygon, ProviderLine};
+
+pub use pdf::{PdfFile, PdfProvider, alphanum_ratio};
 
 /// What the pipeline needs from an input file.
 pub trait Provider {
@@ -18,4 +24,14 @@ pub trait Provider {
     fn page_lines(&self, page: usize) -> &[ProviderLine];
 
     fn page_refs(&self, page: usize) -> &[pdftext::Reference];
+
+    /// The page as the text extractor saw it.
+    fn pdftext_page(&self, _page: usize) -> Option<Rc<pdftext::Page>> {
+        None
+    }
+
+    /// The PDF behind the pages, if there is one.
+    fn pdf(&self) -> Option<&PdfFile> {
+        None
+    }
 }

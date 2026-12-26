@@ -83,6 +83,44 @@ def indra(path):
     return pages
 
 
+def image_sum(image):
+    import zlib
+
+    return [*image.size, zlib.crc32(image.convert("RGB").tobytes())]
+
+
+def spans_of(line):
+    return [
+        {
+            "polygon": s.polygon.polygon, "text": s.text, "font": s.font, "weight": s.font_weight,
+            "size": s.font_size, "from": s.minimum_position, "to": s.maximum_position,
+            "formats": sorted(s.formats), "url": s.url, "sup": s.has_superscript, "sub": s.has_subscript,
+        }
+        for s in line.spans
+    ]
+
+
+@stage
+def provider(path):
+    from marker.providers.pdf import PdfProvider
+
+    p = PdfProvider(str(path), {"keep_chars": True})
+    strict = PdfProvider(str(path), {"force_ocr": True})
+    ids = list(p.page_range)
+    pages = []
+    for i, low, high in zip(ids, p.get_images(ids, 96), p.get_images(ids, 192)):
+        lines = p.page_lines.get(i, [])
+        pages.append({
+            "bbox": p.get_page_bbox(i).polygon,
+            "ocr_bbox": strict.get_page_bbox(i).polygon,
+            "lines": [{"polygon": ln.line.polygon.polygon, "spans": spans_of(ln)} for ln in lines],
+            "chars": [[[[c.text, c.idx, c.polygon.polygon] for c in s] for s in ln.chars] for ln in lines],
+            "refs": [asdict(r) for r in p.get_page_refs(i)],
+            "images": [image_sum(low), image_sum(high)],
+        })
+    return pages
+
+
 def run_one(job):
     name, pdf, out = job
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -97,7 +135,11 @@ def main():
     name, source, dest = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
     jobs = [(name, pdf, (dest / pdf.relative_to(source)).with_suffix(".json")) for pdf in source.rglob("*.pdf")]
     jobs.sort(key=lambda job: -job[1].stat().st_size)  # long documents first
-    with ProcessPoolExecutor(int(os.environ.get("PARITY_JOBS", "4")), mp_context=get_context("spawn")) as pool:
+    # PDFium's answers can depend on the documents a process opened before
+    alone = 1 if os.environ.get("PARITY_ALONE") else None
+    with ProcessPoolExecutor(
+        int(os.environ.get("PARITY_JOBS", "4")), mp_context=get_context("spawn"), max_tasks_per_child=alone
+    ) as pool:
         for _ in pool.map(run_one, jobs):
             pass
 

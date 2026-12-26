@@ -36,6 +36,19 @@ def page(lo=3, hi=400):
 
 
 @group
+def ink():
+    from marker.utils.image import is_blank_gray
+
+    for i in range(20000):
+        a = page(1, 120 if i % 4 else 12)
+        if i % 5 == 0:  # faint strokes
+            a = (a // int(rng.integers(6, 20)) + int(rng.integers(0, 200))).astype(np.uint8)
+        b = cv2.GaussianBlur(a, (7, 7), 0)
+        b = cv2.adaptiveThreshold(b, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 31, 15)
+        yield "ink", {"blank": is_blank_gray(a)}, a, b
+
+
+@group
 def image():
     for _ in range(400):
         a = page()
