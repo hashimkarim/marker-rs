@@ -368,6 +368,27 @@ pub fn pdf(path: &Path) -> Result<Value, Error> {
     Ok(json!({"objects": objects}))
 }
 
+/// The font files in the PDF file, for `parity/fonts.sh`.
+pub fn fonts(path: &Path) -> Result<Value, Error> {
+    use weasy::pdf::object::Object;
+    let document = document(path)?;
+    let pages = document.layout();
+    let pdf = weasy::pdf::generate(&document, &pages);
+    if let Some(failure) = weasy::take_failure() {
+        return Err(failure.into());
+    }
+    let fonts = pdf.objects.iter().filter_map(|object| {
+        let Some(Object::Dict(dict)) = &*object.value.borrow() else { return None };
+        let is_font = |(key, value): &(String, Object)| {
+            key == "Length1" || (key == "Subtype" && value.to_bytes() == b"/OpenType")
+        };
+        dict.0.iter().any(is_font).then_some(())?;
+        let content = object.content.borrow();
+        Some(content.as_ref()?.data.iter().map(|byte| format!("{byte:02x}")).collect::<String>())
+    });
+    Ok(json!({"fonts": fonts.collect::<Vec<_>>()}))
+}
+
 fn jpeg_pixels(file: &[u8]) -> Vec<u8> {
     use pictures::Pixels;
     match pictures::open(file).map(|picture| picture.pixels) {

@@ -642,6 +642,19 @@ def pdf(path):
     return {"objects": out}
 
 
+@stage
+def fonts(path):
+    """The font files in the PDF that a web page becomes, for parity/fonts.sh."""
+    import pydyf
+
+    page, styles = web_page(path)
+    out = []
+    page.write_pdf(stylesheets=styles, finisher=lambda _, pdf: out.extend(
+        item.stream[0].hex() for item in pdf.objects[1:]
+        if isinstance(item, pydyf.Stream) and ("Length1" in item.extra or item.extra.get("Subtype") == "/OpenType")))
+    return {"fonts": out}
+
+
 # What Marker adds to pages, without the font.
 EXTRA_CSS = """
 body { font-family: GoNotoCurrent-Regular, sans-serif; font-variant-ligatures: none;

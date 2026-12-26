@@ -2,7 +2,7 @@
 
 use super::fonts::inflate;
 
-fn number(data: &[u8], at: usize, size: usize) -> Option<usize> {
+pub(super) fn number(data: &[u8], at: usize, size: usize) -> Option<usize> {
     Some(data.get(at..at + size)?.iter().fold(0, |sum, byte| sum << 8 | usize::from(*byte)))
 }
 
@@ -10,6 +10,7 @@ fn number(data: &[u8], at: usize, size: usize) -> Option<usize> {
 pub fn decode(data: Vec<u8>) -> Option<Vec<u8>> {
     match data.get(..4) {
         Some(b"wOFF") => decode_1(&data),
+        Some(b"wOF2") => super::woff2::decode(&data),
         _ => Some(data),
     }
 }
@@ -40,7 +41,7 @@ fn checksum(table: &[u8]) -> u32 {
 }
 
 /// An OpenType file with these tables.
-fn assemble(flavor: [u8; 4], mut tables: Vec<([u8; 4], Vec<u8>)>) -> Vec<u8> {
+pub(super) fn assemble(flavor: [u8; 4], mut tables: Vec<([u8; 4], Vec<u8>)>) -> Vec<u8> {
     tables.sort_by_key(|(tag, _)| *tag);
     let count = tables.len() as u16;
     let power = 15 - count.max(1).leading_zeros() as u16;

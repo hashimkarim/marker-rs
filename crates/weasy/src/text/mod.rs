@@ -6,6 +6,7 @@ pub mod hyphenate;
 pub mod layout;
 pub mod tables;
 mod woff;
+mod woff2;
 
 use std::fmt::Write;
 

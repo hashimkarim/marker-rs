@@ -393,6 +393,7 @@ fn main() -> Result<(), Error> {
         "styles" => weasy::styles,
         "boxes" => weasy::boxes,
         "layout" => weasy::layout,
+        "fonts" => weasy::fonts,
         "pdf" => weasy::pdf,
         "debug" => debug,
         "no_ocr" => |path: &Path| document(path, mode("no_ocr")),

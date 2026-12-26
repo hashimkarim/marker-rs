@@ -14,6 +14,7 @@ imgops = { path = "crates/imgops" }
 pyext = { path = "crates/pyext" }
 soup = { path = "crates/soup" }
 ftfy = { path = "crates/ftfy" }
+brotli-decompressor = "6"
 flate2 = "1"
 libloading = "0.9"
 fancy-regex = "0.16"
