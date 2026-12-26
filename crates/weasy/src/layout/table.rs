@@ -440,8 +440,7 @@ pub fn table_layout(
     let column_widths = table.table().column_widths.clone();
     let mut column_positions = Vec::with_capacity(column_widths.len());
     let is_ltr = table.is_ltr();
-    let rows_width;
-    if is_ltr {
+    let rows_width = if is_ltr {
         let mut x = table.content_box_x();
         let rows_x = x + spacing_x;
         for width in column_widths.iter() {
@@ -449,7 +448,7 @@ pub fn table_layout(
             column_positions.push(x);
             x += width;
         }
-        rows_width = x - rows_x;
+        x - rows_x
     } else {
         let mut x = table.content_box_x() + table.width.get();
         let rows_x = x - spacing_x;
@@ -458,8 +457,8 @@ pub fn table_layout(
             x -= width;
             column_positions.push(x);
         }
-        rows_width = rows_x - x;
-    }
+        rows_x - x
+    };
     table.edit_table(|table| table.column_positions = column_positions.clone());
 
     let mut skipped_rows = 0;

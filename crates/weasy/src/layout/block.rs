@@ -290,7 +290,7 @@ impl Flow<'_> {
         // How many more lines must go to the next page with this one.
         let mut needed = number(P::Widows) - 1;
         if !cancels {
-            while needed > 0 && lines.next().is_some() {
+            while needed > 0 && lines.next_line().is_some() {
                 needed -= 1;
             }
         }
@@ -322,7 +322,7 @@ impl Flow<'_> {
             self.first_letter_style.clone(),
         );
         let mut draws_bottom = self.draws_bottom;
-        'lines: while let Some((line, resume_at)) = lines.next() {
+        'lines: while let Some((line, resume_at)) = lines.next_line() {
             self.resume_at = resume_at.clone();
             if let Some(max_lines) = &mut self.max_lines {
                 if *max_lines == 0 {
@@ -441,7 +441,7 @@ impl Flow<'_> {
                     laid.new = None;
                 } else if can_break && context.overflows_page(self.bottom_space, bottom(&new)) {
                     // The next layout leaves more space at the bottom.
-                    self.remove(&[new.clone()]);
+                    self.remove(std::slice::from_ref(&new));
                     let space = self.bottom_space + (new.padding.bottom() + new.border.bottom());
                     laid = layout(self, space, laid.max_lines);
                     if let Some(new) = &laid.new {

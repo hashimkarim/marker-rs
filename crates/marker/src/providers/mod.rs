@@ -99,6 +99,9 @@ pub fn open(path: &Path, config: &Config) -> Result<Rc<dyn Provider>> {
     match format(path)? {
         Format::Known(Kind::Image) => Ok(Rc::new(ImageFile::open(path, config)?)),
         Format::Known(Kind::Pdf) => Ok(Rc::new(PdfFile::open(path, config)?)),
-        other => Err(format!("{other:?} files are not supported yet").into()),
+        format => {
+            let pdf = web::to_pdf(path, format).and_then(|pdf| PdfFile::open_temporary(pdf, config));
+            Ok(Rc::new(pdf.map_err(|error| web::failure(path, format, &*error))?))
+        }
     }
 }

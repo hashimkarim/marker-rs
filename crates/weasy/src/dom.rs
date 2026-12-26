@@ -1,11 +1,14 @@
 //! Documents as trees of elements and texts.
 
 use std::borrow::Cow;
-use std::cell::{Ref, RefCell};
+use std::cell::{Cell, Ref, RefCell};
+use std::collections::HashSet;
 
 use html5ever::interface::{ElementFlags, NodeOrText, QuirksMode, TreeSink};
-use html5ever::tendril::{StrTendril, TendrilSink};
-use html5ever::{Attribute, ExpandedName, ParseOpts, QualName, parse_document};
+use html5ever::tendril::StrTendril;
+use html5ever::tokenizer::{BufferQueue, TagKind, Token, TokenSink, TokenSinkResult, Tokenizer, TokenizerOpts};
+use html5ever::tree_builder::{TreeBuilder, TreeBuilderOpts};
+use html5ever::{Attribute, ExpandedName, QualName, TokenizerResult};
 
 pub const SVG: &str = "http://www.w3.org/2000/svg";
 const HTML: &str = "http://www.w3.org/1999/xhtml";
@@ -98,8 +101,17 @@ impl Dom {
     }
 
     pub fn parse_html(html: &str) -> Dom {
-        let builder = Builder { dom: RefCell::default(), names: RefCell::default() };
-        parse_document(builder, ParseOpts::default()).one(html)
+        let builder = Builder::default();
+        // Python's parser does not run scripts either.
+        let tree_builder = TreeBuilderOpts { scripting_enabled: false, ..TreeBuilderOpts::default() };
+        let tokenizer = TokenizerOpts { discard_bom: false, ..TokenizerOpts::default() };
+        let lines = Lines { tree: TreeBuilder::new(builder, tree_builder), open: Cell::default() };
+        let tokenizer = Tokenizer::new(lines, tokenizer);
+        let input = BufferQueue::default();
+        input.push_back(html.into());
+        while let TokenizerResult::Script(_) = tokenizer.feed(&input) {}
+        tokenizer.end();
+        tokenizer.sink.tree.sink.finish()
     }
 
     pub fn add(&mut self, parent: Id, kind: Kind) -> Id {
@@ -222,13 +234,83 @@ impl Dom {
     }
 }
 
+/// Passes tokens on to the tree builder, which drops a line break right after
+/// `<pre>`, `<listing>` and `<textarea>`. Python's parser keeps it in table
+/// cells, captions, and what it moves out of tables.
+struct Lines {
+    tree: TreeBuilder<Id, Builder>,
+    /// The last of these elements while it is empty, and whether the last
+    /// token started it.
+    open: Cell<Option<(Id, bool)>>,
+}
+
+impl TokenSink for Lines {
+    type Handle = Id;
+
+    fn process_token(&self, token: Token, line: u64) -> TokenSinkResult<Id> {
+        let open = self.open.take();
+        let token = match (token, open) {
+            (Token::CharacterTokens(mut text), Some((id, is_new))) if text.starts_with('\n') => {
+                match (is_new, self.tree.sink.keeps_line(id)) {
+                    (true, true) => {
+                        let mut kept = StrTendril::from_char('\n');
+                        kept.push_tendril(&text);
+                        text = kept;
+                    }
+                    (false, false) => text.pop_front(1),
+                    _ => {}
+                }
+                Token::CharacterTokens(text)
+            }
+            (token, _) => token,
+        };
+        let starts_any = matches!(&token, Token::TagToken(tag) if tag.kind == TagKind::StartTag);
+        let starts = matches!(&token, Token::TagToken(tag) if matches!(&*tag.name, "pre" | "listing" | "textarea"));
+        let before = self.tree.sink.dom.borrow().nodes.len();
+        let result = self.tree.process_token(token, line);
+        let after = self.tree.sink.dom.borrow().nodes.len();
+        if starts_any && after > before {
+            self.open.set(starts.then_some((after - 1, true)));
+        } else if starts_any {
+            // Tags that are ignored do not count in Python.
+            self.open.set(open.map(|(id, _)| (id, false)));
+        }
+        result
+    }
+
+    fn end(&self) {
+        self.tree.end();
+    }
+
+    fn adjusted_current_node_present_but_not_in_html_namespace(&self) -> bool {
+        self.tree.adjusted_current_node_present_but_not_in_html_namespace()
+    }
+}
+
+#[derive(Default)]
 struct Builder {
     dom: RefCell<Dom>,
+    /// Elements that were moved out of tables.
+    moved: RefCell<HashSet<Id>>,
     /// The names of elements, by node.
     names: RefCell<Vec<Option<QualName>>>,
 }
 
 impl Builder {
+    /// Whether the parser is inside a table at this element.
+    fn keeps_line(&self, mut id: Id) -> bool {
+        let (dom, moved) = (self.dom.borrow(), self.moved.borrow());
+        loop {
+            if moved.contains(&id) || matches!(dom.tag(id), "td" | "th" | "caption") {
+                return true;
+            }
+            match dom.nodes[id].parent {
+                Some(parent) => id = parent,
+                None => return false,
+            }
+        }
+    }
+
     fn add_text(&self, parent: Id, before: Option<Id>, text: &str) {
         let mut dom = self.dom.borrow_mut();
         let at = match before {
@@ -296,13 +378,19 @@ impl TreeSink for Builder {
             NodeOrText::AppendNode(child) => {
                 let mut dom = self.dom.borrow_mut();
                 dom.detach(child);
-                dom.append(*parent, child);
+                // Python's parser does not allow lines in lists of options.
+                if !(dom.tag(child) == "hr" && dom.tag(*parent) == "select") {
+                    dom.append(*parent, child);
+                }
             }
             NodeOrText::AppendText(text) => self.add_text(*parent, None, &text),
         }
     }
 
     fn append_based_on_parent_node(&self, element: &Id, previous: &Id, child: NodeOrText<Id>) {
+        if let NodeOrText::AppendNode(child) = &child {
+            self.moved.borrow_mut().insert(*child);
+        }
         if self.dom.borrow().nodes[*element].parent.is_some() {
             self.append_before_sibling(element, child);
         } else {

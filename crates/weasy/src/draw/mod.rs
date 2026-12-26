@@ -299,7 +299,9 @@ fn draw_collapsed_borders(canvas: &Canvas, part: &Rc<Part>) {
         let after = (x < width).then(|| line_at(&borders.horizontal, x, y, true)).flatten();
         half(before).max(half(after)) / 2.0
     };
-    let mut segments: Vec<((bool, f64, usize), Rc<str>, f64, Color, usize, [f64; 4])> = Vec::new();
+    // The order, the style, the width, the colour, the side and the area.
+    type Segment = ((bool, f64, usize), Rc<str>, f64, Color, usize, [f64; 4]);
+    let mut segments: Vec<Segment> = Vec::new();
     let is_visible = |line: &(BorderLine, _)| line.0.1 != 0.0 && line.0.2.alpha != 0.0;
     let add_vertical = |segments: &mut Vec<_>, x: usize, y: usize| {
         let Some(line) = line_at(&borders.vertical, x, y, false).filter(is_visible) else { return };

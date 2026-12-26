@@ -25,7 +25,7 @@ use imgops::{Gray, Image, Rgb};
 
 pub use kind::{IMAGE_EXTENSIONS, Kind, kind};
 pub use transparent::transparent;
-pub use turn::exif_orientation;
+pub use turn::{exif, exif_orientation};
 
 /// Why a file gives no picture.
 #[derive(Debug, Clone, PartialEq)]

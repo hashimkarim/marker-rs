@@ -12,8 +12,8 @@ pub fn md5(data: &[u8]) -> [u8; 16] {
     }
     let end = padded.len() - 8;
     padded[end..].copy_from_slice(&(data.len() as u64 * 8).to_le_bytes());
-    for chunk in padded.chunks_exact(64) {
-        let word = |i: usize| u32::from_le_bytes([chunk[4 * i], chunk[4 * i + 1], chunk[4 * i + 2], chunk[4 * i + 3]]);
+    for chunk in padded.as_chunks::<64>().0 {
+        let word = |i: usize| u32::from_le_bytes(chunk.as_chunks().0[i]);
         let [mut a, mut b, mut c, mut d] = state;
         for i in 0..64 {
             let (mix, at) = match i / 16 {
@@ -32,7 +32,7 @@ pub fn md5(data: &[u8]) -> [u8; 16] {
         }
     }
     let mut out = [0; 16];
-    out.chunks_exact_mut(4).zip(state).for_each(|(bytes, part)| bytes.copy_from_slice(&part.to_le_bytes()));
+    out.as_chunks_mut().0.iter_mut().zip(state).for_each(|(bytes, part)| *bytes = part.to_le_bytes());
     out
 }
 

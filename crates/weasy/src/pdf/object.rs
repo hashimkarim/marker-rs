@@ -229,8 +229,8 @@ impl Drop for Pdf {
     }
 }
 
-impl Pdf {
-    pub fn new() -> Pdf {
+impl Default for Pdf {
+    fn default() -> Pdf {
         let page_tree = indirect(Dict::new([
             ("Type", "/Pages".into()),
             ("Kids", Object::Array(Vec::new())),
@@ -248,7 +248,9 @@ impl Pdf {
         pdf.add(&catalog);
         pdf
     }
+}
 
+impl Pdf {
     pub fn add(&mut self, object: &Handle) {
         object.number.set(self.objects.len());
         self.objects.push(object.clone());

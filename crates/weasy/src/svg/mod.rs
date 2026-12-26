@@ -216,7 +216,7 @@ impl Svg {
             let view_box = self.tree.borrow().view_box()?;
             let ratio = match view_box.as_deref() {
                 None => None,
-                Some([_, _, w, h, ..]) => Some(w / h).filter(|_| *w != 0.0 && *h != 0.0),
+                Some([_, _, w, h, ..]) => (*w != 0.0 && *h != 0.0).then(|| w / h),
                 Some(_) => return stop("tuple index out of range"),
             };
             if let Some(ratio) = ratio {

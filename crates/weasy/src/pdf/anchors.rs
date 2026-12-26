@@ -22,9 +22,12 @@ pub struct Marks {
     pub anchors: Vec<(Rc<str>, (f64, f64))>,
     /// Targets and corners of rectangles.
     pub links: Vec<(LinkKind, Rc<str>, [f64; 4])>,
-    /// Levels, labels, positions and whether they are open.
-    pub bookmarks: Vec<(i64, Rc<str>, (f64, f64), bool)>,
+    pub bookmarks: Vec<Mark>,
 }
+
+/// The level, the label and the position of a bookmark, and whether it is
+/// open.
+pub type Mark = (i64, Rc<str>, (f64, f64), bool);
 
 fn transformation(new: &BoxRef) -> Option<Matrix> {
     let functions = new.get(P::Transform);

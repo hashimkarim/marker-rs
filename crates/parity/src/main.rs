@@ -389,6 +389,7 @@ fn main() -> Result<(), Error> {
         "provider" => provider,
         "images" => images,
         "html" => html,
+        "dom" => weasy::dom,
         "styles" => weasy::styles,
         "boxes" => weasy::boxes,
         "layout" => weasy::layout,

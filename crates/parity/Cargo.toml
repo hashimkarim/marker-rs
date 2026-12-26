@@ -18,6 +18,7 @@ office.workspace = true
 pdfium.workspace = true
 pictures.workspace = true
 pyext.workspace = true
+regex.workspace = true
 soup.workspace = true
 surya.workspace = true
 weasy.workspace = true

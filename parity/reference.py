@@ -9,6 +9,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import struct
 import sys
 import zlib
@@ -444,14 +445,23 @@ def styles(path):
     return {"tree": tree(page.etree_element), "styles": out}
 
 
+@stage
+def dom(path):
+    """The tree of a page."""
+    return {"tree": tree(web_page(path)[0].etree_element)}
+
+
 def web_page(path):
     """The page that a file becomes, and the styles that Marker adds."""
     import weasyprint
     from marker.providers.registry import provider_from_ext
+    from marker.providers.utils import safe_weasyprint_url_fetcher
 
     if path.suffix == ".html":
         text = path.read_text(encoding="utf-8", errors="replace")
-        return weasyprint.HTML(string=text), [weasyprint.CSS(string=EXTRA_CSS)]
+        # Marker's fetcher, or pages would load fonts from the network.
+        page = weasyprint.HTML(string=text, url_fetcher=safe_weasyprint_url_fetcher)
+        return page, [weasyprint.CSS(string=EXTRA_CSS)]
 
     class Seen(BaseException):
         pass
@@ -600,7 +610,7 @@ def pdf(path):
     def pixels(item):
         extra, data = item.extra, item.stream[0].data
         if extra["Filter"] == "/DCTDecode":
-            return hashlib.md5(data).hexdigest()
+            return hashlib.md5(Image.open(io.BytesIO(data)).tobytes()).hexdigest()
         kind = 2 if extra["DecodeParms"].get("Colors") == 3 else 0
         header = struct.pack(">IIBBBBB", extra["Width"], extra["Height"], 8, kind, 0, 0, 0)
         chunks = [(b"IHDR", header), (b"IDAT", data), (b"IEND", b"")]
@@ -624,6 +634,11 @@ def pdf(path):
     page, styles = web_page(path)
     out = []
     page.write_pdf(stylesheets=styles, finisher=lambda _, pdf: out.extend(map(describe, pdf.objects[1:])))
+    if path.suffix != ".html":
+        # Names of images come from files that were compressed on the way.
+        names = {}
+        name = lambda match: names.setdefault(match[0], f"image{len(names)}")
+        out = json.loads(re.sub(r"\bi[0-9a-f]{33}\b", name, json.dumps(out)))
     return {"objects": out}
 
 

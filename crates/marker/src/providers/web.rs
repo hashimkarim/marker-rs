@@ -1,8 +1,10 @@
 //! Files that become web pages, and then a PDF.
 
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 
 use pictures::Kind;
+use tempfile::TempPath;
 
 use super::Format;
 use crate::Result;
@@ -79,6 +81,28 @@ pub(super) fn failure(path: &Path, format: Format, error: &dyn std::fmt::Display
     } else {
         format!("Failed to convert {} to PDF: {error}", path.display())
     }
+}
+
+/// Deeply nested pages need a lot of stack. Only what is used takes memory.
+const STACK_SIZE: usize = 1 << 30;
+
+/// Converts a file that is no PDF and no image into a PDF.
+pub(super) fn to_pdf(path: &Path, format: Format) -> Result<TempPath> {
+    // Pango's font caches are only safe with one conversion at a time.
+    static LOCK: Mutex<()> = Mutex::new(());
+    let _guard = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let convert = || -> std::result::Result<Vec<u8>, String> {
+        let page = WebPage::convert(path, format).map_err(|error| error.to_string())?;
+        let styles: Vec<&str> = page.styles.iter().map(String::as_str).collect();
+        weasy::Document::open(&page.html, page.base_url.as_deref(), &styles)?.to_pdf()
+    };
+    let data = std::thread::scope(|scope| {
+        let thread = std::thread::Builder::new().stack_size(STACK_SIZE).spawn_scoped(scope, convert)?;
+        thread.join().unwrap_or_else(|_| Err("the conversion crashed".to_owned())).map_err(crate::Error::from)
+    })?;
+    let file = tempfile::Builder::new().suffix(".pdf").tempfile()?;
+    std::fs::write(file.path(), data)?;
+    Ok(file.into_temp_path())
 }
 
 /// A page with the styles that Marker adds to it.

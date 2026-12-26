@@ -125,7 +125,7 @@ impl Document {
     /// Reads a page. `user` are style sheets from outside of it.
     pub fn open(html: &str, base: Option<&str>, user: &[&str]) -> Result<Document, String> {
         let fonts = Fonts::new()?;
-        let styles = Styles::new(Dom::parse_html(html), base.map(str::to_owned), user);
+        let styles = Styles::new(Dom::parse_html(html), base.map(crate::url::ensure), user);
         if let Some(failure) = crate::take_failure() {
             return Err(failure);
         }

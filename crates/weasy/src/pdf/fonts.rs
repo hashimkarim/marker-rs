@@ -72,7 +72,7 @@ impl Drop for Font {
 }
 
 /// The data of a blob, which this frees.
-pub fn blob_data(blob: *mut HbBlob) -> Vec<u8> {
+pub(crate) fn blob_data(blob: *mut HbBlob) -> Vec<u8> {
     let mut length = 0;
     unsafe {
         let data = (api().hb_blob_get_data)(blob, &mut length);
@@ -88,7 +88,7 @@ fn tag(name: &[u8; 4]) -> c_uint {
 }
 
 /// The number by which Pango knows a font, whatever its size.
-pub fn font_key(font: *mut PangoFont) -> u32 {
+pub(crate) fn font_key(font: *mut PangoFont) -> u32 {
     const SIZE_AND_GRAVITY: c_uint = 1 << 5 | 1 << 6;
     let api = api();
     unsafe {
@@ -101,7 +101,7 @@ pub fn font_key(font: *mut PangoFont) -> u32 {
 }
 
 impl Font {
-    pub fn new(font: *mut PangoFont) -> Font {
+    pub(crate) fn new(font: *mut PangoFont) -> Font {
         let api = api();
         unsafe {
             (api.g_object_ref)(font.cast());

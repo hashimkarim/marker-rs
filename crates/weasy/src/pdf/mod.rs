@@ -109,7 +109,7 @@ fn finish(canvas: &Canvas) {
 
 /// The pages of a document as the objects of a file.
 pub fn generate(document: &Document, pages: &[BoxRef]) -> Pdf {
-    let mut pdf = Pdf::new();
+    let mut pdf = Pdf::default();
     let color_space = indirect(color_spaces());
     pdf.add(&color_space);
     let resources = indirect(Dict::default());

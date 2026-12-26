@@ -53,7 +53,7 @@ impl<'a> Lines<'a> {
     }
 
     /// The next line, and where the one after it starts.
-    pub fn next(&mut self) -> Option<(BoxRef, Skip)> {
+    pub fn next_line(&mut self) -> Option<(BoxRef, Skip)> {
         if self.is_done {
             return None;
         }
@@ -105,7 +105,7 @@ impl<'a> Lines<'a> {
             remove_last_whitespace(context, &line);
             let (_, _, new_width) = avoid_collisions(context, original, containing, false);
             let is_last = resume_at.is_none() || split.preserves_break;
-            let mut offset = align(context, &line, new_width, is_last);
+            let mut offset = align(&line, new_width, is_last);
             if is_rtl {
                 offset = -offset - line.width.get();
             }
@@ -648,8 +648,8 @@ impl LineState {
             child.position_x.set(position_x);
             let mut width = shrink_to_fit(context, child, containing.width.get());
             // White space at the end does not count.
-            let last = children.iter().chain(&*pending).map(|(_, new, _)| new).filter(|new| !new.is_floated());
-            if let Some(last) = last.last() {
+            let mut last = children.iter().chain(&*pending).map(|(_, new, _)| new).filter(|new| !new.is_floated());
+            if let Some(last) = last.next_back() {
                 width -= trailing_whitespace(context, last);
             }
             if width > max_x - position_x || !self.waiting_floats.is_empty() {
@@ -846,7 +846,7 @@ fn inline_verticality(parent: &BoxRef, subtrees: &mut Vec<BoxRef>, baseline_y: f
 }
 
 /// How far a line moves to be aligned. Spreads its words if they should be.
-fn align(context: &Context, line: &BoxRef, available_width: f64, is_last: bool) -> f64 {
+fn align(line: &BoxRef, available_width: f64, is_last: bool) -> f64 {
     if line.width.get() >= available_width {
         return 0.0;
     }
@@ -877,7 +877,7 @@ fn align(context: &Context, line: &BoxRef, available_width: f64, is_last: bool) 
         "justify" => {
             let spaces = count_spaces(line);
             if line.is_any(P::WhiteSpace, &COLLAPSING) && spaces > 0 {
-                add_word_spacing(context, line, rest / spaces as f64, 0.0);
+                add_word_spacing(line, rest / spaces as f64, 0.0);
             }
             0.0
         }
@@ -896,7 +896,7 @@ fn count_spaces(new: &BoxRef) -> usize {
     }
 }
 
-fn add_word_spacing(context: &Context, new: &BoxRef, spacing: f64, mut advance: f64) -> f64 {
+fn add_word_spacing(new: &BoxRef, spacing: f64, mut advance: f64) -> f64 {
     if new.is_text() {
         new.justification_spacing.set(spacing);
         new.position_x.add(advance);
@@ -917,7 +917,7 @@ fn add_word_spacing(context: &Context, new: &BoxRef, spacing: f64, mut advance: 
         new.position_x.add(advance);
         let before = advance;
         for child in new.children().iter().filter(|child| child.is_in_flow()) {
-            advance = add_word_spacing(context, child, spacing, advance);
+            advance = add_word_spacing(child, spacing, advance);
         }
         new.width.add(advance - before);
     } else {

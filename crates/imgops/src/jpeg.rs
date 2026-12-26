@@ -1,7 +1,7 @@
 //! The JPEG files that Pillow writes by default: baseline, colour
 //! at half the resolution, compressed as libjpeg-turbo does it.
 
-use crate::Rgb;
+use crate::{Gray, Image, Rgb};
 
 /// The order in which coefficients are stored.
 const ZIGZAG: [usize; 64] = [
@@ -252,6 +252,16 @@ impl Bits {
     }
 }
 
+/// A channel of a file.
+struct Channel {
+    plane: Plane,
+    id: u8,
+    /// How many blocks it has in both directions where the others have one.
+    factor: usize,
+    /// Which tables it uses.
+    table: usize,
+}
+
 /// `image.save(..., "JPEG")`. The image must have pixels.
 pub fn encode_jpeg(image: &Rgb) -> Vec<u8> {
     encode_jpeg_quality(image, 75)
@@ -259,45 +269,79 @@ pub fn encode_jpeg(image: &Rgb) -> Vec<u8> {
 
 /// `image.save(..., "JPEG", quality=quality)`
 pub fn encode_jpeg_quality(image: &Rgb, quality: u32) -> Vec<u8> {
+    let [y, blue, red] = planes(image);
+    let channels = [
+        Channel { plane: y, id: 1, factor: 2, table: 0 },
+        Channel { plane: blue, id: 2, factor: 1, table: 1 },
+        Channel { plane: red, id: 3, factor: 1, table: 1 },
+    ];
+    encode([image.w, image.h], &channels, quality, false)
+}
+
+/// Pillow's file for an image of mode `L`.
+pub fn encode_gray_jpeg(image: &Gray, quality: u32) -> Vec<u8> {
+    let rows: Vec<Vec<u8>> = (0..image.h).map(|y| image.row(y).to_vec()).collect();
+    encode([image.w, image.h], &[Channel { plane: Plane::new(&rows), id: 1, factor: 1, table: 0 }], quality, false)
+}
+
+/// Pillow's file for an image of mode `CMYK`. Its colours are inverted, as
+/// Adobe's programs write them.
+pub fn encode_cmyk_jpeg(image: &Image<[u8; 4]>, quality: u32) -> Vec<u8> {
+    let channels = (*b"CMYK").into_iter().enumerate().map(|(i, id)| {
+        let rows: Vec<Vec<u8>> = (0..image.h).map(|y| image.row(y).iter().map(|p| 255 - p[i]).collect()).collect();
+        Channel { plane: Plane::new(&rows), id, factor: 1, table: 0 }
+    });
+    encode([image.w, image.h], &channels.collect::<Vec<_>>(), quality, true)
+}
+
+fn encode([width, height]: [usize; 2], channels: &[Channel], quality: u32, is_adobe: bool) -> Vec<u8> {
     let quality = quality.clamp(1, 100);
     let percent = if quality < 50 { 5000 / quality } else { 200 - 2 * quality };
     let quant = QUANT.map(|table| table.map(|q| ((q * percent + 50) / 100).clamp(1, 255)));
-    let mut out = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00".to_vec();
-    for (i, table) in quant.iter().enumerate() {
+    let tables = channels.iter().map(|channel| channel.table).max().unwrap_or(0) + 1;
+    let count = channels.len() as u8;
+    let mut out = b"\xff\xd8".to_vec();
+    out.extend(if is_adobe {
+        &b"\xff\xee\x00\x0eAdobe\x00\x64\x00\x00\x00\x00\x00"[..]
+    } else {
+        b"\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
+    });
+    for (i, table) in quant.iter().enumerate().take(tables) {
         out.extend([0xff, 0xdb, 0, 67, i as u8]);
         out.extend(ZIGZAG.map(|z| table[z] as u8));
     }
-    out.extend([0xff, 0xc0, 0, 17, 8]);
-    out.extend((image.h as u16).to_be_bytes());
-    out.extend((image.w as u16).to_be_bytes());
-    out.extend([3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]);
-    for (codes, id) in [(&DC[0], 0u8), (&AC[0], 0x10), (&DC[1], 1), (&AC[1], 0x11)] {
+    out.extend([0xff, 0xc0, 0, 8 + 3 * count, 8]);
+    out.extend((height as u16).to_be_bytes());
+    out.extend((width as u16).to_be_bytes());
+    out.push(count);
+    out.extend(channels.iter().flat_map(|c| [c.id, c.factor as u8 * 0x11, c.table as u8]));
+    for (codes, id) in [(&DC[0], 0u8), (&AC[0], 0x10), (&DC[1], 1), (&AC[1], 0x11)].into_iter().take(2 * tables) {
         out.extend([0xff, 0xc4, 0, 19 + codes.symbols.len() as u8, id]);
         out.extend(codes.counts);
         out.extend(codes.symbols);
     }
-    out.extend([0xff, 0xda, 0, 12, 3, 1, 0, 2, 0x11, 3, 0x11, 0, 63, 0]);
+    out.extend([0xff, 0xda, 0, 6 + 2 * count, count]);
+    out.extend(channels.iter().flat_map(|c| [c.id, c.table as u8 * 0x11]));
+    out.extend([0, 63, 0]);
 
-    let planes = planes(image);
     let (dc, ac) = (DC.map(|c| c.table()), AC.map(|c| c.table()));
     let mut bits = Bits::default();
-    let mut previous = [0; 3];
-    for row in 0..image.h.div_ceil(16) {
-        for column in 0..image.w.div_ceil(16) {
-            for (channel, plane) in planes.iter().enumerate() {
-                let table = usize::from(channel > 0);
-                let count = if channel == 0 { 2 } else { 1 };
-                for (y, x) in (0..count).flat_map(|y| (0..count).map(move |x| (y, x))) {
+    let mut previous = [0; 4];
+    let unit = 8 * channels.iter().map(|channel| channel.factor).max().unwrap_or(1);
+    for row in 0..height.div_ceil(unit) {
+        for column in 0..width.div_ceil(unit) {
+            for (Channel { plane, factor: count, table, .. }, previous) in channels.iter().zip(&mut previous) {
+                for (y, x) in (0..*count).flat_map(|y| (0..*count).map(move |x| (y, x))) {
                     let (x, y) = (column * count + x, row * count + y);
                     let mut block = [0; 64];
                     if x < plane.size[0] && y < plane.size[1] {
-                        block = plane.block(x, y, &quant[table]);
+                        block = plane.block(x, y, &quant[*table]);
                     } else {
                         // Beyond the image: nothing that takes space.
-                        block[0] = previous[channel];
+                        block[0] = *previous;
                     }
-                    bits.block(&block, previous[channel], [&dc[table], &ac[table]]);
-                    previous[channel] = block[0];
+                    bits.block(&block, *previous, [&dc[*table], &ac[*table]]);
+                    *previous = block[0];
                 }
             }
         }

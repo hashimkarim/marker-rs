@@ -7,7 +7,7 @@ use crate::bytes::Reader;
 
 /// The orientation that Exif data in a file give, if Pillow finds them.
 pub fn exif_orientation(data: &[u8]) -> Option<u8> {
-    let exif = if data.starts_with(b"\xff\xd8") { from_jpeg(data)? } else { from_chunks(data)? };
+    let exif = exif(data)?;
     let tiff = exif.strip_prefix(b"Exif\0\0").unwrap_or(exif);
     let mut reader = Reader { data: tiff, at: 4, is_big: tiff.starts_with(b"MM") };
     reader.at = reader.u32().ok()? as usize;
@@ -21,6 +21,11 @@ pub fn exif_orientation(data: &[u8]) -> Option<u8> {
         reader.at = start + 4;
     }
     None
+}
+
+/// The Exif data of a file.
+pub fn exif(data: &[u8]) -> Option<&[u8]> {
+    if data.starts_with(b"\xff\xd8") { from_jpeg(data) } else { from_chunks(data) }
 }
 
 fn from_jpeg(data: &[u8]) -> Option<&[u8]> {

@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use regex::Captures;
 use serde_json::{Map, Value, json};
 use weasy::Document;
 use weasy::boxes::{BorderLine, BoxRef, Kind as Box, REPLACED, TABLE};
@@ -157,6 +158,12 @@ pub fn styles(path: &Path) -> Result<Value, Error> {
         return Err(failure.into());
     }
     Ok(json!({"tree": tree(dom, styles.root), "styles": out}))
+}
+
+pub fn dom(path: &Path) -> Result<Value, Error> {
+    let document = document(path)?;
+    let styles = document.styles.borrow();
+    Ok(json!({"tree": tree(&styles.context.dom, styles.root)}))
 }
 
 fn document(path: &Path) -> Result<Document, Error> {
@@ -337,7 +344,8 @@ pub fn pdf(path: &Path) -> Result<Value, Error> {
         let is = |key: &str, text: &str| dict.0.iter().any(|(k, v)| k == key && v.to_bytes() == text.as_bytes());
         let is_font = dict.0.iter().any(|(k, _)| k == "Length1") || is("Subtype", "/OpenType");
         let shown: Value = if is("Subtype", "/Image") {
-            md5(&content.data).iter().map(|byte| format!("{byte:02x}")).collect::<String>().into()
+            let data = if is("Filter", "/DCTDecode") { jpeg_pixels(&content.data) } else { content.data.clone() };
+            md5(&data).iter().map(|byte| format!("{byte:02x}")).collect::<String>().into()
         } else if is_font {
             "font".into()
         } else {
@@ -346,5 +354,26 @@ pub fn pdf(path: &Path) -> Result<Value, Error> {
         dict.0.retain(|(key, _)| !["Filter", "Length1"].contains(&key.as_str()));
         json!([latin(&Object::Dict(dict).to_bytes()), shown])
     });
-    Ok(json!({"objects": objects.collect::<Value>()}))
+    let mut objects: Value = objects.collect();
+    if path.extension().is_none_or(|e| e != "html") {
+        // Names of images come from files that were compressed on the way.
+        let mut names = std::collections::HashMap::new();
+        let text = objects.to_string();
+        let shown = regex::Regex::new(r"\bi[0-9a-f]{33}\b")?.replace_all(&text, |found: &Captures| {
+            let next = format!("image{}", names.len());
+            names.entry(found[0].to_owned()).or_insert(next).clone()
+        });
+        objects = serde_json::from_str(&shown)?;
+    }
+    Ok(json!({"objects": objects}))
+}
+
+fn jpeg_pixels(file: &[u8]) -> Vec<u8> {
+    use pictures::Pixels;
+    match pictures::open(file).map(|picture| picture.pixels) {
+        Ok(Pixels::Gray(image)) => image.data,
+        Ok(Pixels::Cmyk(image)) => image.data.as_flattened().to_vec(),
+        Ok(other) => other.to_rgb().data.as_flattened().to_vec(),
+        Err(_) => Vec::new(),
+    }
 }

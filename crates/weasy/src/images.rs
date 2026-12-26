@@ -153,17 +153,23 @@ impl Raster {
         }
         let (width, height) = pixels.size();
         let is_jpeg = matches!(pictures::format(data), Some("JPEG" | "MPO"));
-        let mut color_space = match &pixels {
+        let color_space = match &pixels {
             Pixels::Gray(_) | Pixels::GrayAlpha(_) | Pixels::Gray16(_) => "/DeviceGray",
             Pixels::Cmyk(_) => "/DeviceCMYK",
             _ => "/DeviceRGB",
         };
-        let data = if is_jpeg && turn.is_none() {
+        // Python writes a new file as soon as there is Exif data, even if the
+        // image does not have to be turned.
+        let is_changed = turn.is_some() || (orientation.is("from-image") && pictures::exif(data).is_some());
+        let data = if is_jpeg && width > 0 && height > 0 {
             let is_inverted = matches!(pixels, Pixels::Cmyk(_)) && has_adobe_segment(data);
-            Data::Jpeg { file: data.to_vec(), is_inverted }
-        } else if is_jpeg && !matches!(pixels, Pixels::Cmyk(_)) && width > 0 && height > 0 {
-            color_space = "/DeviceRGB";
-            Data::Jpeg { file: imgops::encode_jpeg_quality(&pixels.to_rgb(), 75), is_inverted: false }
+            let file = match &pixels {
+                _ if !is_changed => data.to_vec(),
+                Pixels::Gray(image) => imgops::encode_gray_jpeg(image, 75),
+                Pixels::Cmyk(image) => imgops::encode_cmyk_jpeg(image, 75),
+                other => imgops::encode_jpeg_quality(&other.to_rgb(), 75),
+            };
+            Data::Jpeg { file, is_inverted }
         } else {
             let flat = |image: &imgops::Image<[u8; 4]>| image.data.as_flattened().to_vec();
             let (colors, alpha) = match &pixels {

@@ -169,6 +169,34 @@ pub fn join(base: &str, url: &str) -> String {
     unsplit(&parts)
 }
 
+/// The address of a file, unless `name` is an address already.
+pub fn ensure(name: &str) -> String {
+    if is_absolute(name) {
+        return name.to_owned();
+    }
+    let path = std::path::absolute(name).unwrap_or_else(|_| name.into());
+    let is_folder = name.ends_with('/') || path.is_dir();
+    // `std::path::absolute` keeps `..`, Python's `abspath` does not.
+    let mut parts = Vec::new();
+    let path = path.to_string_lossy();
+    for part in path.split('/').filter(|part| !part.is_empty() && *part != ".") {
+        if part == ".." {
+            parts.pop();
+        } else {
+            parts.push(part);
+        }
+    }
+    let mut url = "file://".to_owned();
+    for byte in format!("/{}{}", parts.join("/"), if is_folder && !parts.is_empty() { "/" } else { "" }).bytes() {
+        if byte.is_ascii_alphanumeric() || b"_.-~/".contains(&byte) {
+            url.push(byte as char);
+        } else {
+            url += &format!("%{byte:02X}");
+        }
+    }
+    url
+}
+
 /// Escapes what cannot be in an address at all.
 pub fn iri_to_uri(url: &str) -> String {
     if url.starts_with("data:") {

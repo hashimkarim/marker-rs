@@ -5,6 +5,7 @@ use std::rc::Rc;
 use imgops::Rgb;
 use pdfium::{Document, Lib, PAGEOBJ_IMAGE, PAGEOBJ_TEXT};
 use pyext::{is_alnum, strip};
+use tempfile::TempPath;
 
 use super::Provider;
 use crate::config::Config;
@@ -38,6 +39,8 @@ pub struct PdfFile {
     lines: HashMap<usize, Vec<ProviderLine>>,
     refs: HashMap<usize, Vec<pdftext::Reference>>,
     pdftext_pages: HashMap<usize, Rc<pdftext::Page>>,
+    /// The file, if it goes when this goes.
+    _temporary: Option<TempPath>,
 }
 
 /// The pages to convert, after a check that they exist.
@@ -78,6 +81,7 @@ impl PdfFile {
             lines: HashMap::new(),
             refs: HashMap::new(),
             pdftext_pages: HashMap::new(),
+            _temporary: None,
         };
         if out.settings.force_ocr {
             for &i in &out.page_range {
@@ -87,6 +91,12 @@ impl PdfFile {
             out.extract_text(&doc)?;
         }
         Ok(out)
+    }
+
+    pub(super) fn open_temporary(path: TempPath, config: &Config) -> Result<Self> {
+        let mut file = PdfFile::open(&path, config)?;
+        file._temporary = Some(path);
+        Ok(file)
     }
 
     fn extract_text(&mut self, doc: &Document) -> Result<()> {
