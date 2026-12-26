@@ -71,6 +71,16 @@ def image():
         for c in (4, 8):
             n, lab, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=c)
             yield "components", {"eight": c == 8}, mask, lab.astype(np.int32), stats[1:].astype(np.int32)
+    for i in range(200):
+        a = page(1 if i < 40 else 20, 500)
+        kw, kh = (int(v) for v in rng.integers(1, 40 if i % 2 else 8, 2))
+        kernel = np.ones((kh, kw), np.uint8)
+        yield "dilate", {"size": [kw, kh]}, a, cv2.dilate(a, kernel)
+        yield "open", {"size": [kw, kh]}, a, cv2.morphologyEx(a, cv2.MORPH_OPEN, kernel)
+        yield "otsu", {}, a, np.array([cv2.threshold(a, 0, 255, cv2.THRESH_BINARY | cv2.THRESH_OTSU)[0]])
+        f = float(rng.uniform(0.15, 0.99)) if i % 4 else 0.5
+        if min(a.shape) * f >= 1:
+            yield "shrink_area", {"f": f}, a, cv2.resize(a, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
     for _ in range(20):
         rgb = rng.integers(0, 256, (97, 61, 3), np.uint8)
         yield "rgb_to_l", {}, rgb, np.asarray(Image.fromarray(rgb).convert("L"))

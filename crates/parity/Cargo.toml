@@ -8,7 +8,9 @@ publish.workspace = true
 
 [dependencies]
 imgops.workspace = true
-pyext.workspace = true
+indra.workspace = true
 pdfium.workspace = true
+pyext.workspace = true
+
 pdftext.workspace = true
 serde_json.workspace = true

@@ -357,38 +357,54 @@ impl Page {
 
     /// `page.render(scale=..., draw_annots=...)` converted to RGB.
     pub fn render(&self, scale: f64, draw_annots: bool) -> Result<Bitmap> {
+        let (width, height, mut rgb) = self.render_raw(scale, 2, 3, i32::from(draw_annots))?;
+        for pixel in rgb.as_chunks_mut::<3>().0 {
+            pixel.swap(0, 2);
+        }
+        Ok(Bitmap { width, height, rgb })
+    }
+
+    /// `page.render(scale=..., grayscale=True)`: width, height, pixels.
+    pub fn render_gray(&self, scale: f64) -> Result<(usize, usize, Vec<u8>)> {
+        self.render_raw(scale, 1, 1, 0x01 | 0x08)
+    }
+
+    fn render_raw(&self, scale: f64, format: c_int, channels: usize, flags: c_int) -> Result<(usize, usize, Vec<u8>)> {
         let width = (self.width() as f64 * scale).ceil() as i64;
         let height = (self.height() as f64 * scale).ceil() as i64;
         if width < 1 || height < 1 {
             return Err(Error::new("Crop exceeds page dimensions"));
         }
+        let (w, h) = (width as c_int, height as c_int);
         let (width, height) = (width as usize, height as usize);
-        let stride = width * 3;
+        let stride = width * channels;
         let mut buffer = vec![0u8; stride * height];
         let fns = self.fns();
-        let flags = if draw_annots { 1 } else { 0 };
         unsafe {
-            let bitmap = (fns.FPDFBitmap_CreateEx)(
-                width as c_int,
-                height as c_int,
-                2, // BGR
-                buffer.as_mut_ptr().cast(),
-                stride as c_int,
-            );
+            let bitmap = (fns.FPDFBitmap_CreateEx)(w, h, format, buffer.as_mut_ptr().cast(), stride as c_int);
             if bitmap.is_null() {
                 return Err(Error::new("Failed to create bitmap."));
             }
-            (fns.FPDFBitmap_FillRect)(bitmap, 0, 0, width as c_int, height as c_int, 0xFFFF_FFFF as c_ulong);
-            (fns.FPDF_RenderPageBitmap)(bitmap, self.0.raw, 0, 0, width as c_int, height as c_int, 0, flags);
+            (fns.FPDFBitmap_FillRect)(bitmap, 0, 0, w, h, 0xFFFF_FFFF as c_ulong);
+            (fns.FPDF_RenderPageBitmap)(bitmap, self.0.raw, 0, 0, w, h, 0, flags);
             if !self.0.form.is_null() {
-                (fns.FPDF_FFLDraw)(self.0.form, bitmap, self.0.raw, 0, 0, width as c_int, height as c_int, 0, flags);
+                (fns.FPDF_FFLDraw)(self.0.form, bitmap, self.0.raw, 0, 0, w, h, 0, flags);
             }
             (fns.FPDFBitmap_Destroy)(bitmap);
         }
-        for pixel in buffer.as_chunks_mut::<3>().0 {
-            pixel.swap(0, 2);
-        }
-        Ok(Bitmap { width, height, rgb: buffer })
+        Ok((width, height, buffer))
+    }
+
+    /// `page.set_rotation(degrees)`.
+    pub fn set_rotation(&self, degrees: i32) {
+        unsafe { (self.fns().FPDFPage_SetRotation)(self.0.raw, degrees / 90) }
+    }
+
+    /// `FPDF_PageToDevice` for a device of `size` units.
+    pub fn to_device(&self, size: (i32, i32), x: f64, y: f64) -> (i32, i32) {
+        let (mut dx, mut dy) = (0, 0);
+        unsafe { (self.fns().FPDF_PageToDevice)(self.0.raw, 0, 0, size.0, size.1, 0, x, y, &mut dx, &mut dy) };
+        (dx, dy)
     }
 
     pub fn text_page(&self) -> Result<TextPage> {
@@ -459,10 +475,10 @@ impl Page {
         }
     }
 
-    /// `page.get_objects(filter=..., max_depth=15)`, depth first.
-    pub fn objects(&self, filter: &[i32]) -> Result<Vec<PageObject>> {
+    /// `page.get_objects(filter=..., max_depth=...)`, depth first.
+    pub fn objects(&self, filter: &[i32], max_depth: usize) -> Result<Vec<PageObject>> {
         let mut out = Vec::new();
-        self.collect_objects(null_mut(), 0, filter, &mut out)?;
+        self.collect_objects(null_mut(), 0, max_depth, filter, &mut out)?;
         Ok(out)
     }
 
@@ -470,6 +486,7 @@ impl Page {
         &self,
         form: *mut c_void,
         level: usize,
+        max_depth: usize,
         filter: &[i32],
         out: &mut Vec<PageObject>,
     ) -> Result<()> {
@@ -495,8 +512,8 @@ impl Page {
             if filter.is_empty() || filter.contains(&kind) {
                 out.push(PageObject { page: self.clone(), raw, kind });
             }
-            if kind == PAGEOBJ_FORM && level < 14 {
-                self.collect_objects(raw, level + 1, filter, out)?;
+            if kind == PAGEOBJ_FORM && level + 1 < max_depth {
+                self.collect_objects(raw, level + 1, max_depth, filter, out)?;
             }
         }
         Ok(())

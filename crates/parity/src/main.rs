@@ -4,11 +4,12 @@
 mod ops;
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Value, json};
 
-type Error = Box<dyn std::error::Error>;
+type Error = Box<dyn std::error::Error + Send + Sync>;
 
 fn pdfs(root: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
@@ -51,6 +52,49 @@ fn pdftext(path: &Path) -> Result<Value, Error> {
     }))
 }
 
+const OCR_PAGES: usize = 12;
+
+/// The folder of the released models.
+fn models() -> PathBuf {
+    std::env::var_os("INDRA_OCR_MODEL_DIR").expect("INDRA_OCR_MODEL_DIR (see parity/stage.sh)").into()
+}
+
+fn indra(path: &Path) -> Result<Value, Error> {
+    static OCR: OnceLock<indra::Ocr> = OnceLock::new();
+    let ocr = OCR.get_or_init(|| indra::Ocr::load(&models(), 4, true, true).unwrap());
+    let lib = &pdfium::Lib::shared()?;
+    let doc = lib.open(path, None)?;
+    let file = indra::PdfFile { lib, path, doc: &doc };
+    let mut state = indra::State::default();
+    let mut page_of = |force_ocr: bool, i: usize| {
+        let p = indra::Converter { ocr, dpi: 192.0, force_ocr, table_heads: false }.page(&mut state, &file, i);
+        json!({
+            "source": p.source, "note": p.note, "rotation": p.rotation, "skew": p.skew, "vertical": p.vertical,
+            "lines": p.lines.iter().map(|l| json!({"box": l.bbox, "text": l.text, "conf": l.conf})).collect::<Vec<_>>(),
+            "blocks": p.blocks.iter()
+                .map(|b| json!({"label": b.label, "bbox": b.bbox, "text": b.text})).collect::<Vec<_>>(),
+            "markdown": p.markdown,
+        })
+    };
+    let mut pages = Vec::new();
+    for i in 0..doc.page_count() {
+        let mut out = json!({"auto": page_of(false, i)});
+        if i < OCR_PAGES {
+            let page = doc.page(i)?;
+            let conv = indra::Converter { ocr, dpi: 192.0, force_ocr: true, table_heads: false };
+            let (w, h, pixels) = page.render_gray(conv.page_scale(&page))?;
+            let gray = imgops::Gray::from_vec(w, h, pixels);
+            let boxes = ocr.detect(&gray)?.boxes;
+            let read = ocr.recognize(&mut indra::State::default(), &gray, &boxes, false)?;
+            out["detect"] = json!(boxes.iter().map(|b| b.map(f64::from)).collect::<Vec<_>>());
+            out["recognize"] = read.iter().map(|r| json!([r.text, r.conf])).collect();
+            out["ocr"] = page_of(true, i);
+        }
+        pages.push(out);
+    }
+    Ok(pages.into())
+}
+
 fn main() -> Result<(), Error> {
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).is_some_and(|a| a == "ops") {
@@ -61,6 +105,7 @@ fn main() -> Result<(), Error> {
     };
     let run = match stage.as_str() {
         "pdftext" => pdftext,
+        "indra" => indra,
         _ => return Err(format!("unknown stage {stage}").into()),
     };
     let (input, output) = (Path::new(input), Path::new(output));

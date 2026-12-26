@@ -12,6 +12,11 @@ publish = false
 pdfium = { path = "crates/pdfium" }
 imgops = { path = "crates/imgops" }
 pyext = { path = "crates/pyext" }
+indra = { path = "crates/indra" }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-24"] }
+regex = "1"
+unicode-normalization = "0.1"
+zip = { version = "2", default-features = false, features = ["deflate"] }
 clap = { version = "4", features = ["derive", "string"] }
 pdftext = { path = "crates/pdftext" }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }

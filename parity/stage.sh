@@ -4,6 +4,9 @@
 set -uo pipefail
 source "$(dirname "$0")/../env.sh"
 D=$MARKER_RS_DATA stage=$1; shift
+export INDRA_OCR_MODEL_DIR=$(echo "$D"/hf/hub/models--datalab-to--indra-ocr/snapshots/*)
+# Indra uses 4 threads for each document
+[[ $stage == pdftext ]] || export PARITY_JOBS=${PARITY_JOBS:-1}
 one() { # corpus-name corpus-dir
   local ref=$D/stages/ref/$stage/$1 port=$D/stages/rs/$stage/$1
   if [[ ${REF:-0} == 1 || ! -d $ref ]]; then

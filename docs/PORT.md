@@ -71,7 +71,22 @@ Work in this order, finishing each with its comparison before the next:
 | Comparison harness (`parity/`) | done for the stages below | `parity/stage.sh <stage>`, `parity/ops.sh` |
 | pdftext 0.7.1: text, links, references, tables, plain text, CLI | done | `parity/stage.sh pdftext`: 5/5 documents and 210/210 olmOCR pages equal, tolerance 0 |
 | numpy, OpenCV and Pillow operations used by Indra (`imgops`, `pyext`) | done | `parity/ops.sh`: all random cases equal, tolerance 0 |
+| Indra 1.3.1: detection, recognition with its language models, script routing, page reading (auto and OCR), tables, math, reading order, layout, Markdown | written; full comparison running | `parity/stage.sh indra`: 10/10 pages of the small sample equal, tolerance 0 |
 | Everything else | not started | |
+
+### Out of scope in Indra
+
+Marker never reaches these, so they are not ported:
+
+- `math_spans`, `math_rescore`, the mask model (`CenterMask`), the stacked math
+  decoder: off by default and never switched on by Marker, or their model file
+  is not published.
+- Picture blocks: the published detection model has no picture channel, so
+  Python never produces them either.
+- The `tiny` model variant, `words` output, `rotation` argument, converter mode
+  `text`, image files through Indra's own converter, area thumbnails, and
+  `tsr_rel_span` values other than the published `rel2`.
+- `indra-ocr-native`: a compiled accelerator that gives the same results.
 
 ## Deliberate differences
 

@@ -3,11 +3,13 @@
 //! function here with the Python packages on random images.
 
 mod components;
+mod morph;
 mod resize;
 mod warp;
 
 pub use components::{Component, connected_components};
-pub use resize::{resize_area, resize_linear, widen_linear_f32};
+pub use morph::{dilate, open, otsu_level};
+pub use resize::{resize_area, resize_linear, shrink_area, widen_linear_f32};
 pub use warp::{Border, Matrix, invert_affine, rotation_matrix, warp_affine};
 
 /// A tightly packed single-channel image.

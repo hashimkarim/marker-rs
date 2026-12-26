@@ -73,6 +73,8 @@ fns! {
     FPDF_GetPageWidthF: fn(Ptr) -> c_float;
     FPDF_GetPageHeightF: fn(Ptr) -> c_float;
     FPDFPage_GetRotation: fn(Ptr) -> c_int;
+    FPDFPage_SetRotation: fn(Ptr, c_int);
+    FPDF_PageToDevice: fn(Ptr, c_int, c_int, c_int, c_int, c_int, c_double, c_double, *mut c_int, *mut c_int) -> c_int;
     FPDF_GetPageBoundingBox: fn(Ptr, *mut RectF) -> c_int;
     FPDFPage_Flatten: fn(Ptr, c_int) -> c_int;
     FPDFBitmap_CreateEx: fn(c_int, c_int, c_int, Ptr, c_int) -> Ptr;

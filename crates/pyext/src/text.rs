@@ -1,6 +1,6 @@
-use crate::unicode_data::RANGES;
+use crate::unicode_data::{GREEK, RANGES};
 
-fn entry(c: char) -> &'static (u32, [u8; 2], u8) {
+fn entry(c: char) -> &'static (u32, [u8; 2], u16) {
     &RANGES[RANGES.partition_point(|r| r.0 <= c as u32) - 1]
 }
 
@@ -40,6 +40,58 @@ pub fn is_printable(c: char) -> bool {
     entry(c).2 & 8 != 0
 }
 
+/// `str.isupper` for one character.
+pub fn is_upper(c: char) -> bool {
+    entry(c).2 & (1 << 10) != 0
+}
+
+/// `str.islower` for one character.
+pub fn is_lower(c: char) -> bool {
+    entry(c).2 & (1 << 11) != 0
+}
+
+/// Whether `unicodedata.name(c)` starts with "LATIN".
+pub fn is_latin_named(c: char) -> bool {
+    entry(c).2 & (1 << 4) != 0
+}
+
+/// Whether `unicodedata.east_asian_width(c)` is W or F.
+pub fn is_wide(c: char) -> bool {
+    entry(c).2 & (1 << 8) != 0
+}
+
+/// Whether `unicodedata.combining(c)` is not zero.
+pub fn is_combining(c: char) -> bool {
+    entry(c).2 & (1 << 9) != 0
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Bidi {
+    Other,
+    L,
+    R,
+    Al,
+    En,
+    An,
+}
+
+/// The strong and number classes of `unicodedata.bidirectional`.
+pub fn bidirectional(c: char) -> Bidi {
+    match entry(c).2 >> 5 & 7 {
+        1 => Bidi::L,
+        2 => Bidi::R,
+        3 => Bidi::Al,
+        4 => Bidi::En,
+        5 => Bidi::An,
+        _ => Bidi::Other,
+    }
+}
+
+/// `unicodedata.lookup("GREEK SMALL LETTER " + name.upper())`.
+pub fn greek_small_letter(name: &str) -> Option<char> {
+    GREEK.iter().find(|(n, _)| *n == name).map(|&(_, c)| c)
+}
+
 /// `s.strip()`.
 pub fn strip(s: &str) -> &str {
     s.trim_matches(is_space)
@@ -74,6 +126,11 @@ pub fn slice(s: &str, start: usize, end: usize) -> &str {
     let Some(from) = indices.nth(start) else { return "" };
     let to = indices.nth(end - start - 1).unwrap_or(s.len());
     &s[from..to]
+}
+
+/// `html.escape(s, quote=False)`.
+pub fn html_escape_text(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
 /// `html.escape(s, quote=True)`.

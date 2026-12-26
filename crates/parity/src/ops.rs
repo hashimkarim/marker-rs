@@ -76,6 +76,13 @@ fn run(op: &str, args: &Value, a: &[Array]) -> f64 {
                 stats.iter().flat_map(|c| [c.left, c.top, c.width, c.height, c.area].map(|v| v as i32)).collect();
             diff(&labels, &a[1].i32()).max(diff(&stats, &a[2].i32()))
         }
+        "dilate" => diff(&imgops::dilate(&a[0].gray(), int("size", 0), int("size", 1)).data, &out.u8()),
+        "open" => diff(&imgops::open(&a[0].gray(), int("size", 0), int("size", 1)).data, &out.u8()),
+        "otsu" => diff(&[imgops::otsu_level(&a[0].gray()) as f64], &out.f64()),
+        "shrink_area" => {
+            let got = imgops::shrink_area(&a[0].gray(), args["f"].as_f64().unwrap());
+            if [got.h, got.w] != out.shape[..] { f64::INFINITY } else { diff(&got.data, &out.u8()) }
+        }
         "rgb_to_l" => diff(&imgops::rgb_to_l(&a[0].u8()), &out.u8()),
         "rgb_to_gray" => diff(&imgops::rgb_to_gray(&a[0].u8()), &out.u8()),
         "exp_f32" => diff(&a[0].f32().iter().map(|&x| pyext::exp_f32(x)).collect::<Vec<_>>(), &out.f32()),

@@ -33,12 +33,21 @@ fn area_table(source: usize, dest: usize, scale: f64) -> Vec<Decimate> {
 
 /// `cv2.resize(image, (w, h), interpolation=cv2.INTER_AREA)`.
 pub fn resize_area(image: &Image<u8>, w: usize, h: usize) -> Image<u8> {
+    // OpenCV goes through the inverse scale, which matters for the last bit
+    area(image, w, h, 1.0 / (w as f64 / image.w as f64), 1.0 / (h as f64 / image.h as f64))
+}
+
+/// `cv2.resize(image, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)` for
+/// `f` up to 1.
+pub fn shrink_area(image: &Image<u8>, f: f64) -> Image<u8> {
+    let size = |n: usize| (n as f64 * f).round_ties_even() as usize;
+    area(image, size(image.w), size(image.h), 1.0 / f, 1.0 / f)
+}
+
+fn area(image: &Image<u8>, w: usize, h: usize, scale_x: f64, scale_y: f64) -> Image<u8> {
     if (w, h) == (image.w, image.h) {
         return image.clone();
     }
-    // OpenCV goes through the inverse scale, which matters for the last bit
-    let (inv_x, inv_y) = (w as f64 / image.w as f64, h as f64 / image.h as f64);
-    let (scale_x, scale_y) = (1.0 / inv_x, 1.0 / inv_y);
     if scale_x < 1.0 || scale_y < 1.0 {
         return linear_fixed(image, w, h, true);
     }
@@ -83,13 +92,23 @@ fn area_integer(image: &Image<u8>, w: usize, h: usize, sx: usize, sy: usize) -> 
     let mut sums = vec![0u32; w];
     for y in 0..h {
         sums.fill(0);
-        for r in 0..sy {
-            for (sum, cell) in sums.iter_mut().zip(image.row(y * sy + r).chunks_exact(sx)) {
+        let rows = (y * sy).min(image.h)..((y + 1) * sy).min(image.h);
+        let whole = if rows.len() == sy { (image.w / sx).min(w) } else { 0 };
+        for r in rows.clone() {
+            for (sum, cell) in sums.iter_mut().zip(image.row(r).chunks(sx)) {
                 *sum += cell.iter().map(|&v| v as u32).sum::<u32>();
             }
         }
-        for (o, &sum) in out.row_mut(y).iter_mut().zip(&sums) {
-            *o = if (sx, sy) == (2, 2) { ((sum + 2) >> 2) as u8 } else { (sum as f32 * scale).round_ties_even() as u8 };
+        for (x, (o, &sum)) in out.row_mut(y).iter_mut().zip(&sums).enumerate() {
+            *o = if x >= whole {
+                // a cell that the image only partly fills, or not at all
+                let count = rows.len() * image.w.saturating_sub(x * sx).min(sx);
+                (sum as f32 / count as f32).round_ties_even() as u8
+            } else if (sx, sy) == (2, 2) {
+                ((sum + 2) >> 2) as u8
+            } else {
+                (sum as f32 * scale).round_ties_even() as u8
+            };
         }
     }
     out

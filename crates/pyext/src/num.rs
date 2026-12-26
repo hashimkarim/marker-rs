@@ -251,6 +251,11 @@ pub fn logaddexp_f32(x: f32, y: f32) -> f32 {
     }
 }
 
+/// `np.searchsorted(edges, x, side="right")`.
+pub fn searchsorted_right(edges: &[f32], x: f32) -> usize {
+    edges.partition_point(|&e| e <= x)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -4,6 +4,7 @@
 
 Run it in the environment described by parity/requirements.lock.
 """
+import functools
 import json
 import os
 import sys
@@ -34,6 +35,52 @@ def pdftext(path):
     for page in pages:
         page["refs"] = [asdict(r) for r in page["refs"]]
     return {"pages": pages, "tables": tables, "plain": plain_text_output(str(path), sort=True)}
+
+
+@functools.cache
+def engine():
+    from marker.ocr.indra import IndraRecognitionPredictor
+
+    return IndraRecognitionPredictor(threads=4).engine
+
+
+OCR_PAGES = 12  # of each document, also read without the text layer
+
+
+@stage
+def indra(path):
+    """Detection and recognition alone, then whole pages with and without the
+    text layer."""
+    import numpy as np
+    import pypdfium2 as pdfium
+    from indra_ocr import Converter
+    from indra_ocr.document import _render
+
+    ocr = engine()
+    ocr.table_heads = False
+    doc = pdfium.PdfDocument(str(path))
+    auto, always = (Converter(ocr, dpi=192.0, mode=m, image_ocr=True) for m in ("auto", "ocr"))
+
+    def page_of(conv, i):
+        p = conv._safe(lambda: conv.pdf_page(str(path), doc, i))
+        return {
+            "source": p.source, "note": p.note, "rotation": p.rotation, "skew": p.skew, "vertical": p.vertical,
+            "lines": [{"box": list(ln.box), "text": ln.text, "conf": ln.conf} for ln in p.lines],
+            "blocks": p.blocks, "markdown": p.markdown,
+        }
+
+    pages = []
+    for i in range(len(doc)):
+        out = {"auto": page_of(auto, i)}
+        if i < OCR_PAGES:
+            gray = _render(doc[i], auto.page_scale(doc[i]))
+            boxes = ocr.detect(gray)
+            read = ocr.recognize(gray, boxes)
+            out["detect"] = np.asarray(boxes, np.float32).tolist()
+            out["recognize"] = [[text, float(conf)] for text, conf, _ in read]
+            out["ocr"] = page_of(always, i)
+        pages.append(out)
+    return pages
 
 
 def run_one(job):
