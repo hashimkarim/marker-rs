@@ -10,7 +10,7 @@ mod tree;
 mod unescape;
 
 pub use tree::{AttrValue, Id, NodeKind, Soup, StrKind};
-pub use unescape::unescape;
+pub use unescape::{html5, unescape};
 
 /// `str(BeautifulSoup(html, "html.parser"))`.
 pub fn normalize(html: &str) -> String {

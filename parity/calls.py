@@ -107,6 +107,32 @@ def group_markdown():
         emit("cleanup", ["".join(rng.choice(TEXTS) for _ in range(rng.randint(1, 9)))], cleanup_text)
 
 
+def group_ftfy():
+    from ftfy import fix_text
+    from ftfy.badness import MOJIBAKE_CATEGORIES
+    from ftfy.chardata import CHARMAP_ENCODINGS, LIGATURES
+
+    words = "déjà vu, à la mode – “quoted” it’s 日本語 Привет 𝒥ohn €5 naïve ﬁne × ² ½ ... &EACUTE; &amp; <b> été às àquele".split()
+    odd = "".join(c for v in MOJIBAKE_CATEGORIES.values() for c in v) + "".join(map(chr, LIGATURES)) + "ＡＢｱ\u3000\x1a\x1b\u2028\x85\ufeff?"
+    for i in range(CASES):
+        text = " ".join(rng.choice(words) for _ in range(rng.randint(1, 5)))
+        for _ in range(rng.randint(0, 2)):
+            encoded = text.encode("utf-8")
+            if rng.random() < 0.2:
+                encoded = encoded.replace(b"\xa0", b" ")
+            text = encoded.decode(rng.choice(CHARMAP_ENCODINGS), errors="replace")
+        if i % 2:
+            chars = list(text)
+            for _ in range(rng.randint(1, 4)):
+                chars.insert(rng.randint(0, len(chars)), rng.choice(odd))
+            text = "".join(chars)
+        if i % 5 == 0:
+            text = "".join(rng.choice(odd + "ab \n") for _ in range(rng.randint(1, 12)))
+        emit("fix_text", [text], fix_text)
+        lossy = bytes(rng.choice([0x61, 0xC0, 0x80, 0xED, 0xA0, 0xB0, 0xC3, 0xA9, 10]) for _ in range(rng.randint(1, 9)))
+        emit("fix_text", [lossy.decode("latin-1")], fix_text)
+
+
 GROUPS = {n.removeprefix("group_"): f for n, f in list(globals().items()) if n.startswith("group_")}
 
 if __name__ == "__main__":

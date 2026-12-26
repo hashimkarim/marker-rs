@@ -23,6 +23,7 @@ fn call(name: &str, args: &[Value]) -> Option<Value> {
             json!(markdownify::convert(text(0), &options).ok()?)
         }
         "cleanup" => markdownify::cleanup(text(0)).into(),
+        "fix_text" => ftfy::fix_text(text(0)).into(),
         _ => panic!("no function {name}"),
     })
 }

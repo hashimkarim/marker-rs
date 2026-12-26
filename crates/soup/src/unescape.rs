@@ -2,7 +2,7 @@ use crate::entities::HTML5;
 
 /// The text of a named reference; names include their semicolon when they
 /// need one.
-pub(crate) fn html5(name: &str) -> Option<&'static str> {
+pub fn html5(name: &str) -> Option<&'static str> {
     HTML5.binary_search_by(|(n, _)| (*n).cmp(name)).ok().map(|i| HTML5[i].1)
 }
 
