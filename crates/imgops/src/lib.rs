@@ -21,6 +21,7 @@ pub struct Image<T> {
 }
 
 pub type Gray = Image<u8>;
+pub type Rgb = Image<[u8; 3]>;
 
 impl<T: Copy> Image<T> {
     pub fn new(w: usize, h: usize, value: T) -> Self {

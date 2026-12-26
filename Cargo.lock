@@ -257,6 +257,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
+name = "marker"
+version = "2.2.1"
+dependencies = [
+ "imgops",
+ "indra",
+ "pdfium",
+ "pdftext",
+ "pyext",
+ "regex",
+ "serde_json",
+ "soup",
+]
+
+[[package]]
 name = "matrixmultiply"
 version = "0.3.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -355,10 +369,12 @@ version = "2.2.1"
 dependencies = [
  "imgops",
  "indra",
+ "marker",
  "pdfium",
  "pdftext",
  "pyext",
  "serde_json",
+ "soup",
 ]
 
 [[package]]
@@ -511,6 +527,13 @@ name = "smallvec"
 version = "1.16.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
+
+[[package]]
+name = "soup"
+version = "2.2.1"
+dependencies = [
+ "pyext",
+]
 
 [[package]]
 name = "strsim"

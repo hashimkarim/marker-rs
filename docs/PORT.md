@@ -71,7 +71,9 @@ Work in this order, finishing each with its comparison before the next:
 | Comparison harness (`parity/`) | done for the stages below | `parity/stage.sh <stage>`, `parity/ops.sh` |
 | pdftext 0.7.1: text, links, references, tables, plain text, CLI | done | `parity/stage.sh pdftext`: 5/5 documents and 210/210 olmOCR pages equal, tolerance 0 |
 | numpy, OpenCV and Pillow operations used by Indra (`imgops`, `pyext`) | done | `parity/ops.sh`: all random cases equal, tolerance 0 |
-| Indra 1.3.1: detection, recognition with its language models, script routing, page reading (auto and OCR), tables, math, reading order, layout, Markdown | written; full comparison running | `parity/stage.sh indra`: 10/10 pages of the small sample equal, tolerance 0 |
+| Indra 1.3.1: detection, recognition with its language models, script routing, page reading (auto and OCR), tables, math, reading order, layout, Markdown | done | `parity/stage.sh indra`: 210/210 olmOCR pages and the first 12 pages of 5/5 documents equal, tolerance 0 |
+| Beautiful Soup 4.15 on `html.parser`, `html.unescape` (`soup`) | done | `parity/calls.sh soup`: 60000/60000 random calls equal |
+| markdownify 1.2.4 with Marker's overrides, `cleanup_text` | done | `parity/calls.sh markdown`: 60000/60000 random calls equal |
 | Everything else | not started | |
 
 ### Out of scope in Indra

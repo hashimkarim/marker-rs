@@ -1,0 +1,51 @@
+//! `parity calls`: repeats the calls that `parity/calls.py` writes to its
+//! output, and reports where the results differ.
+
+use std::collections::BTreeMap;
+use std::io::BufRead;
+
+use marker::renderers::markdownify;
+use serde_json::{Value, json};
+
+fn call(name: &str, args: &[Value]) -> Option<Value> {
+    let text = |i: usize| args[i].as_str().unwrap();
+    let flag = |i: usize| args[i].as_bool().unwrap();
+    Some(match name {
+        "normalize" => soup::normalize(text(0)).into(),
+        "get_text" => soup::Soup::parse(text(0)).text(0, " ", true).into(),
+        "unescape" => soup::unescape(text(0)).into(),
+        "markdown" => {
+            let options = markdownify::Options {
+                paginate_output: flag(1),
+                html_tables_in_markdown: flag(2),
+                ..Default::default()
+            };
+            json!(markdownify::convert(text(0), &options).ok()?)
+        }
+        "cleanup" => markdownify::cleanup(text(0)).into(),
+        _ => panic!("no function {name}"),
+    })
+}
+
+/// Returns whether every call agreed.
+pub fn run() -> bool {
+    let mut counts: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    for line in std::io::stdin().lock().lines() {
+        let case: Value = serde_json::from_str(&line.unwrap()).unwrap();
+        let name = case["fn"].as_str().unwrap();
+        let args = case["args"].as_array().unwrap();
+        let ours = std::panic::catch_unwind(|| call(name, args)).unwrap_or(Some("panicked".into()));
+        let equal = ours.unwrap_or(Value::Null) == case["out"];
+        let count = counts.entry(name.into()).or_default();
+        count.0 += equal as usize;
+        count.1 += 1;
+        if !equal && count.1 - count.0 <= 5 {
+            let ours = std::panic::catch_unwind(|| call(name, args)).unwrap_or(Some("panicked".into()));
+            println!("{name}{}\n  python {}\n  rust   {}", json!(args), case["out"], ours.unwrap_or(Value::Null));
+        }
+    }
+    for (name, (equal, total)) in &counts {
+        println!("{name}: {equal}/{total} equal");
+    }
+    !counts.is_empty() && counts.values().all(|(equal, total)| equal == total)
+}

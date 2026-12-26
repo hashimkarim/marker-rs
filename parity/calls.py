@@ -1,0 +1,116 @@
+"""Random calls of Marker's string functions, for `parity calls`.
+
+One JSON object per line: the function's name, its arguments, and what Python
+returned, or null if it raised. `calls.py <group>` writes one group;
+`calls.py --list` names them.
+"""
+
+import html
+import json
+import random
+import sys
+
+CASES = 20000
+rng = random.Random(7)
+
+
+def emit(name, args, function):
+    try:
+        out = function(*args)
+    except Exception:
+        out = None
+    print(json.dumps({"fn": name, "args": args, "out": out}))
+
+
+TAGS = (
+    "p div span b i em strong u s del sub sup a br hr img li ul ol table tbody thead tr td th "
+    "pre code kbd math chem h1 h2 h3 h6 blockquote dl dt dd caption figcaption video source q "
+    "title textarea script style template rt rp article section samp list tfoot input meta h12x"
+).split()
+ATTRS = [
+    "", "", "", "", " class='has-continuation' block-type='Text'", " class='has-continuation' block-type='ListGroup'",
+    " class='page' data-page-id='3'", " display=\"block\"", " display='inline'", " href='http://a.b/c_d?x=1&amp;y=2'",
+    " href=x title='t \"q\"'", " src=a.png alt='An \"alt\"'", " colspan=2", " rowspan='2'", " colspan='3' rowspan=2",
+    " id='page-0-1'", " start='4'", " start=x", " class='  a  b '", " B=1 a=2 a=3", " x='1'y=\"2\"", " a='un", " a = 'b' c",
+    " a= 'x", " /", " disabled", " a=b/", " charset=latin1", " src='v.mp4' poster=p.png", " =x", " a\"b=c", " x=&lt;&copy;&notit;&#x41;",
+]
+TEXTS = [
+    "a", "word", " ", "\n", "  \n ", "two words", "*", "_x_", "$5", "`", "``", "[l](u)", "&amp;", "&lt;", "&", "&x", "&copy",
+    "&copy;", "&foo;", "&#65;", "&#65", "&#x41;", "&#xZ;", "&#12a;", "&#0;", "&#150;", "&notin;", "&ampx;", "&amp-", "&;", "<", ">",
+    "< b", "</", "</ x>", "</>", "<!-- c -->", "<!---->", "<!--x--!>", "<!-->", "<!--", "<!x>", "<![CDATA[ d ]]>", "<![CDATA[",
+    "<![if]>", "<!DOCTYPE html>", "<?pi x?>", "<?", "é", "—", "co-\n", "word-", "wo-", "\u00a0", "\t", "\r\n", "|", "\\", "1. x", "- y",
+    "\x07", "日本", "²", "\u2009", "\n\n\n", "\n \n \n \n", "<br/>", "<br>", "</br>", "<p/>", "<b", "<b a='", "e", "x" * 7, "&#x110000;",
+]
+
+
+def markup():
+    out, open_tags = [], []
+    for _ in range(rng.randint(1, 14)):
+        r = rng.random()
+        if r < 0.4:
+            tag = rng.choice(TAGS)
+            out.append(f"<{tag}{rng.choice(ATTRS)}>")
+            open_tags.append(tag)
+        elif r < 0.6 and open_tags:
+            out.append(f"</{open_tags.pop()}>")
+        elif r < 0.63:
+            out.append(f"</{rng.choice(TAGS)}>")
+        else:
+            out.append(rng.choice(TEXTS))
+    if rng.random() < 0.8:
+        out += [f"</{t}>" for t in reversed(open_tags)]
+    return "".join(out)
+
+
+def table():
+    """A table close to what models write, with uneven rows and spans."""
+    rows = []
+    for _ in range(rng.randint(1, 5)):
+        cells = []
+        for _ in range(rng.randint(0, 5)):
+            tag = rng.choice(["td", "td", "th"])
+            span = "".join(
+                f" {a}={rng.choice([1, 2, 3, 9])}" for a in ("colspan", "rowspan") if rng.random() < 0.15
+            )
+            text = "".join(rng.choice(TEXTS[:20] + ["<br>", "<b>x</b>", "<math>x^2</math>"]) for _ in range(rng.randint(0, 3)))
+            cells.append(f"<{tag}{span}>{text}</{tag}>")
+        rows.append(f"<tr>{''.join(cells)}</tr>")
+    head = rng.choice(["", "<thead><tr><th>h</th></tr></thead>"])
+    return f"{rng.choice(['', 'x'])}<table>{head}<tbody>{''.join(rows)}</tbody></table>"
+
+
+def group_soup():
+    from bs4 import BeautifulSoup
+
+    for _ in range(CASES):
+        text = markup()
+        emit("normalize", [text], lambda s: str(BeautifulSoup(s, "html.parser")))
+        emit("get_text", [text], lambda s: BeautifulSoup(s, "html.parser").get_text(separator=" ", strip=True))
+    for _ in range(CASES):
+        emit("unescape", ["".join(rng.choice(TEXTS) for _ in range(rng.randint(1, 5)))], html.unescape)
+
+
+def group_markdown():
+    from marker.renderers.markdown import Markdownify, MarkdownRenderer, cleanup_text
+
+    def converter(paginate, tables):
+        renderer = MarkdownRenderer({"paginate_output": paginate, "html_tables_in_markdown": tables})
+        return renderer.md_cls
+
+    assert Markdownify
+    converters = {(p, t): converter(p, t) for p in (False, True) for t in (False, True)}
+    for i in range(CASES * 2):
+        text = markup() if i % 2 else table()
+        paginate, tables = rng.random() < 0.3, rng.random() < 0.2
+        emit("markdown", [text, paginate, tables], lambda s, p, t: converters[p, t].convert(s))
+    for _ in range(CASES):
+        emit("cleanup", ["".join(rng.choice(TEXTS) for _ in range(rng.randint(1, 9)))], cleanup_text)
+
+
+GROUPS = {n.removeprefix("group_"): f for n, f in list(globals().items()) if n.startswith("group_")}
+
+if __name__ == "__main__":
+    if sys.argv[1] == "--list":
+        print(*GROUPS)
+    else:
+        GROUPS[sys.argv[1]]()
