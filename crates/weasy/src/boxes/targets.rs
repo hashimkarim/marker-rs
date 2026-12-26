@@ -45,6 +45,8 @@ pub struct Target {
     pub target: Option<BoxRef>,
     /// What waits for the box.
     waiting: Vec<Source>,
+    /// The page where it is, from 0.
+    pub page: usize,
     /// The counters of the page where it is.
     pub page_counters: Rc<Counters>,
 }

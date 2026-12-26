@@ -10,6 +10,7 @@ use weasy::css::property::Property;
 use weasy::css::style::{Style, Styles};
 use weasy::css::value::{Unit, Value as Css};
 use weasy::dom::{Dom, Id, Kind};
+use weasy::layout::background::Background;
 use weasy::gradient::{Direction, Line, Shape, Size};
 
 use crate::Error;
@@ -196,8 +197,10 @@ fn border_lines(grid: &[Vec<BorderLine>]) -> Value {
 
 /// A box and what is in it. `details` adds more to each box.
 fn box_tree(new: &BoxRef, details: &dyn Fn(&BoxRef, &mut Map<String, Value>)) -> Value {
+    let unwrapped = &new.real();
+    let new = unwrapped;
     let mut out = Map::new();
-    let is_nameless = matches!(new.kind, Box::Page | Box::Margin | Box::FootnoteArea);
+    let is_nameless = new.tag.is_empty() || matches!(new.kind, Box::Page | Box::Margin);
     out.insert("type".into(), class_name(new).into());
     out.insert("tag".into(), if is_nameless { Value::Null } else { (&*new.tag).into() });
     let spaces = [new.has_leading_space.get(), new.has_trailing_space.get()];
@@ -254,4 +257,56 @@ pub fn boxes(path: &Path) -> Result<Value, Error> {
     let footnotes: Value = footnotes.iter().map(|f| box_tree(f, &details)).collect();
     let overflow = css_value(Property::Overflow, &root.viewport_overflow.borrow());
     Ok(json!({"root": box_tree(&root, &details), "footnotes": footnotes, "overflow": overflow}))
+}
+
+fn background(background: &Background) -> Value {
+    let point = |(x, y): (f64, f64)| json!([x, y]);
+    let layers = background.layers.iter().map(|layer| {
+        let clipped = layer.clipped_boxes.iter().map(|r| {
+            let mut out = vec![json!(r.x), json!(r.y), json!(r.width), json!(r.height)];
+            out.extend(r.radii.iter().map(|radius| json!(radius)));
+            Value::from(out)
+        });
+        let mut out = vec![json!(layer.painting_area), clipped.collect()];
+        if let Some(image) = &layer.image {
+            out.extend([point(image.size), point(image.position)]);
+            out.push(css_value(Property::BackgroundRepeat, &image.repeat));
+            out.push(json!(image.positioning_area));
+        }
+        Value::from(out)
+    });
+    json!([paint(Paint::Color(background.color)), layers.collect::<Value>()])
+}
+
+/// Where a box is on its page.
+fn place(new: &BoxRef, out: &mut Map<String, Value>) {
+    out.insert("at".into(), json!([new.position_x.get(), new.position_y.get(), new.width.get(), new.height.get()]));
+    if new.is_text() {
+        out.insert("justified".into(), new.justification_spacing.get().into());
+    } else {
+        for (name, sides) in [("margin", &new.margin), ("padding", &new.padding), ("border", &new.border)] {
+            out.insert(name.into(), sides.0.iter().map(|side| side.get()).collect());
+        }
+    }
+    if new.is_text() || new.is_kind(Box::Line) {
+        out.insert("baseline".into(), new.baseline.get().into());
+    }
+    if let Some(found) = &*new.background.borrow() {
+        out.insert("background".into(), background(found));
+    }
+}
+
+pub fn layout(path: &Path) -> Result<Value, Error> {
+    let pages = document(path)?.layout();
+    if let Some(failure) = weasy::take_failure() {
+        return Err(failure.into());
+    }
+    let pages = pages.iter().map(|page| {
+        let mut out = box_tree(page, &place);
+        if let Some(canvas) = &*page.canvas_background.borrow() {
+            out["canvas"] = background(canvas);
+        }
+        out
+    });
+    Ok(json!({"pages": pages.collect::<Value>()}))
 }

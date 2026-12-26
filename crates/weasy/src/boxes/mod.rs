@@ -5,7 +5,7 @@
 
 pub mod build;
 pub mod targets;
-mod whitespace;
+pub(crate) mod whitespace;
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
@@ -187,7 +187,7 @@ impl Sides {
 /// in each of them.
 pub type Skip = Option<Rc<Stack>>;
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Stack(pub Vec<(usize, Skip)>);
 
 /// To go on at one child.
@@ -277,7 +277,8 @@ pub struct BoxData {
     pub padding: Sides,
     pub border: Sides,
     pub inset: Sides,
-    /// The radii of the corners, from the top left one clockwise.
+    /// The radii of the corners, from the top left one clockwise. NaN until
+    /// backgrounds are laid out.
     pub radii: Cell<[(f64, f64); 4]>,
     pub baseline: Num,
     pub text_indent: Num,
@@ -308,6 +309,10 @@ pub struct BoxData {
     pub viewport_overflow: RefCell<Value>,
     pub background: RefCell<Option<Rc<crate::layout::background::Background>>>,
     pub canvas_background: RefCell<Option<Rc<crate::layout::background::Background>>>,
+    pub border_image: RefCell<Option<Rc<Image>>>,
+    pub mask_border_image: RefCell<Option<Rc<Image>>>,
+    /// The cells that start in a column.
+    pub cells: RefCell<Vec<BoxRef>>,
 }
 
 /// A box, or the place of one that is out of the flow. Such a place looks
@@ -603,7 +608,7 @@ impl BoxRef {
             padding: sides(),
             border: Sides::default(),
             inset: Sides::default(),
-            radii: Cell::default(),
+            radii: Cell::new([(f64::NAN, 0.0); 4]),
             baseline: Num::default(),
             text_indent: Num::default(),
             clearance: Num::default(),
@@ -627,6 +632,9 @@ impl BoxRef {
             viewport_overflow: word("visible"),
             background: RefCell::default(),
             canvas_background: RefCell::default(),
+            border_image: RefCell::default(),
+            mask_border_image: RefCell::default(),
+            cells: RefCell::default(),
         };
         if kind == Kind::Cell {
             data.colspan = Cell::new(data.span_attribute("colspan").map_or(1, |s| s.max(1)) as usize);

@@ -391,6 +391,7 @@ fn main() -> Result<(), Error> {
         "html" => html,
         "styles" => weasy::styles,
         "boxes" => weasy::boxes,
+        "layout" => weasy::layout,
         "debug" => debug,
         "no_ocr" => |path: &Path| document(path, mode("no_ocr")),
         "fast" => |path: &Path| document(path, mode("fast")),
@@ -412,7 +413,9 @@ fn main() -> Result<(), Error> {
     let jobs = std::env::var("PARITY_JOBS").ok().and_then(|j| j.parse().ok()).unwrap_or(4);
     std::thread::scope(|scope| {
         for _ in 0..jobs {
-            scope.spawn(|| {
+            // Deep pages need deep recursion.
+            let thread = std::thread::Builder::new().stack_size(1 << 30);
+            let run = || {
                 while let Some(path) = paths.get(next.fetch_add(1, Ordering::Relaxed)) {
                     if input.is_file() {
                         let value = run(path).unwrap_or_else(|e| json!({"error": e.to_string()}));
@@ -430,7 +433,8 @@ fn main() -> Result<(), Error> {
                     let value = run(path).unwrap_or_else(|e| json!({"error": e.to_string()}));
                     std::fs::write(dest, serde_json::to_vec(&value).unwrap()).unwrap();
                 }
-            });
+            };
+            thread.spawn_scoped(scope, run).unwrap();
         }
     });
     Ok(())

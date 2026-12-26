@@ -159,6 +159,10 @@ impl Value {
         if let Value::Int(v) = self { Some(*v) } else { None }
     }
 
+    pub fn is_percent(&self) -> bool {
+        matches!(self, Value::Dim(_, Unit::Percent))
+    }
+
     pub fn is_none(&self) -> bool {
         *self == Value::None
     }

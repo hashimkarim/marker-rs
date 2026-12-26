@@ -469,7 +469,10 @@ def border_lines(grid):
 def box_tree(box, details):
     """A box and what is in it. `details` adds more to each box."""
     from weasyprint.formatting_structure import boxes
+    from weasyprint.layout.absolute import AbsolutePlaceholder
 
+    if isinstance(box, AbsolutePlaceholder):
+        box = box._box
     out = {"type": type(box).__name__, "tag": box.element_tag}
     if box.leading_collapsible_space or box.trailing_collapsible_space:
         out["spaces"] = [bool(box.leading_collapsible_space), bool(box.trailing_collapsible_space)]
@@ -506,6 +509,58 @@ def boxes(path):
 
     footnotes = [box_tree(box, details) for box in context.footnotes]
     return {"root": box_tree(root, details), "footnotes": footnotes, "overflow": root.viewport_overflow}
+
+
+def position(box, name):
+    """A number of a box after layout; None if it is automatic or missing."""
+    value = getattr(box, name, None)
+    return None if value is None or isinstance(value, str) else float(value)
+
+
+def background(box):
+    found = getattr(box, "background", None)
+    if found is None:
+        return None
+    layers = []
+    for layer in found.layers:
+        out = [layer.painting_area, layer.clipped_boxes]
+        if layer.image is not None:
+            out += [layer.size, layer.position, layer.repeat, layer.positioning_area]
+        layers.append(out)
+    return [css_value(found.color), json.loads(json.dumps(layers, default=float))]
+
+
+def place(box):
+    """Where a box is on its page."""
+    from weasyprint.formatting_structure import boxes
+
+    names = ["position_x", "position_y", "width", "height"]
+    out = {"at": [position(box, name) for name in names]}
+    if not isinstance(box, boxes.TextBox):
+        for kind, name in (("margin", "margin_{}"), ("padding", "padding_{}"), ("border", "border_{}_width")):
+            out[kind] = [position(box, name.format(side)) for side in SIDES]
+    if isinstance(box, (boxes.TextBox, boxes.LineBox)):
+        out["baseline"] = position(box, "baseline")
+    if isinstance(box, boxes.TextBox):
+        out["justified"] = position(box, "justification_spacing")
+    if getattr(box, "background", None):
+        out["background"] = background(box)
+    return out
+
+
+@stage
+def layout(path):
+    """Where all boxes are on all pages."""
+    from weasyprint.layout import layout_document
+
+    page, context, root = weasy_document(path)
+    pages = []
+    for new in layout_document(page, root, context):
+        out = box_tree(new, place)
+        if getattr(new, "canvas_background", None):
+            out["canvas"] = background(type("Canvas", (), {"background": new.canvas_background}))
+        pages.append(out)
+    return {"pages": pages}
 
 
 # What Marker adds to pages, without the font.

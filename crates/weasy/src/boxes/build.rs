@@ -29,7 +29,7 @@ pub trait PageContent {
 }
 
 /// Counters and quotes on the way through the document.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct State {
     pub quote_depth: usize,
     pub counters: Counters,
