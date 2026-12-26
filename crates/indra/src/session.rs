@@ -177,6 +177,7 @@ impl<'a> Folder<'a> {
         }
         // a large model must not be the last to start
         files.sort_by(|a, b| b.cmp(a));
+        let threads = threads.min(cores::allowed());
         let loaded = cores::each(
             files.len(),
             1,

@@ -35,8 +35,21 @@ pub fn extension(name: &str) -> String {
 /// Folders to delete if a signal ends this process.
 static TEMPORARY: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
+/// Lets the allocator keep the memory of large tensors, which are made again
+/// for every page. Getting it from the system each time takes a tenth of the
+/// time.
+pub(crate) fn keep_memory() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: sets two numbers of the allocator.
+    unsafe {
+        libc::mallopt(libc::M_MMAP_THRESHOLD, 1 << 30);
+        libc::mallopt(libc::M_TRIM_THRESHOLD, 1 << 29);
+    }
+}
+
 /// Runs a command to its end and stops what it started.
 pub fn run(command: fn() -> Command, action: fn(Option<String>, Values) -> Result<()>) -> ExitCode {
+    keep_memory();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |word: &str| args.iter().any(|a| a == word);
     if has("config") && has("--help") {

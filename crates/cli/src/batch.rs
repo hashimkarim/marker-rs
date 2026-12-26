@@ -103,6 +103,7 @@ fn convert(file: &Path, base: Option<&Path>, values: &Values, models: &Rc<Models
 /// The part of a worker: the first line has the settings, each other one a
 /// file; each file is answered with a line.
 fn work() -> Result<()> {
+    crate::keep_memory();
     cores::limit(std::env::var(WORKER)?.parse()?);
     let mut lines = std::io::stdin().lock().lines();
     let job: Value = serde_json::from_str(&lines.next().ok_or("no settings")??)?;

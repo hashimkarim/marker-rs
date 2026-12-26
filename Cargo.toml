@@ -53,6 +53,12 @@ serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 [profile.release]
 lto = "thin"
 codegen-units = 4
+strip = true
+
+# To find out where the time goes: the names of functions stay.
+[profile.profiling]
+inherits = "release"
+strip = false
 debug = 1
 
 [profile.dev]
