@@ -10,10 +10,10 @@ use crate::config::{Config, Setting};
 use crate::ocr::{Models, is_vlm_mode};
 use crate::processors::llm::*;
 use crate::processors::{
-    BlankPageProcessor, BlockRelabelProcessor, BlockquoteProcessor, CodeProcessor, Context, DocumentTocProcessor,
-    EquationProcessor, FootnoteProcessor, IgnoreTextProcessor, LineMergeProcessor, LineNumbersProcessor, ListProcessor,
-    MarginaliaProcessor, PageHeaderProcessor, Processor, ReferenceProcessor, SectionHeaderProcessor, TableProcessor,
-    TextProcessor,
+    BlankPageProcessor, BlockRelabelProcessor, BlockquoteProcessor, CodeProcessor, Context, DebugProcessor,
+    DocumentTocProcessor, EquationProcessor, FootnoteProcessor, IgnoreTextProcessor, LineMergeProcessor,
+    LineNumbersProcessor, ListProcessor, MarginaliaProcessor, PageHeaderProcessor, Processor, ReferenceProcessor,
+    SectionHeaderProcessor, TableProcessor, TextProcessor,
 };
 use crate::renderers::{Format, Rendered, Renderer};
 use crate::schema::Document;
@@ -80,33 +80,30 @@ enum Step {
     Simple(Box<dyn SimpleProcessor>),
 }
 
-/// The step of a Python class, or `None` if it does nothing.
-fn step(name: &str, config: &Config) -> Result<Option<Step>> {
-    Ok(Some(Step::Simple(match name {
+/// The step of a Python class.
+fn step(name: &str, config: &Config) -> Result<Step> {
+    Ok(Step::Simple(match name {
         "LLMFormProcessor" => Box::new(LLMFormProcessor::new(config)?),
         "LLMComplexRegionProcessor" => Box::new(LLMComplexRegionProcessor::new(config)?),
         "LLMImageDescriptionProcessor" => Box::new(LLMImageDescriptionProcessor::new(config)?),
         "LLMEquationProcessor" => Box::new(LLMEquationProcessor::new(config)?),
         "LLMHandwritingProcessor" => Box::new(LLMHandwritingProcessor::new(config)?),
-        _ => return Ok(processor(name, config)?.map(Step::Own)),
-    })))
+        _ => return Ok(Step::Own(processor(name, config)?)),
+    }))
 }
 
 /// The steps with these names, or import paths. The simple ones are put
 /// together, about where the last of them stands.
 fn steps<'a>(names: impl Iterator<Item = &'a str>, config: &Config) -> Result<Vec<Box<dyn Processor>>> {
     let (mut own, mut simple, mut last) = (Vec::new(), Vec::new(), 0usize);
-    let mut count = 0;
-    for name in names {
+    for (i, name) in names.enumerate() {
         match step(name.rsplit('.').next().unwrap_or(name), config)? {
-            Some(Step::Own(processor)) => own.push(processor),
-            Some(Step::Simple(processor)) => {
-                last = count;
+            Step::Own(processor) => own.push(processor),
+            Step::Simple(processor) => {
+                last = i;
                 simple.push(processor);
             }
-            None => continue,
         }
-        count += 1;
     }
     if !simple.is_empty() {
         let at = (last + 1).saturating_sub(simple.len());
@@ -115,8 +112,8 @@ fn steps<'a>(names: impl Iterator<Item = &'a str>, config: &Config) -> Result<Ve
     Ok(own)
 }
 
-fn processor(name: &str, config: &Config) -> Result<Option<Box<dyn Processor>>> {
-    Ok(Some(match name {
+fn processor(name: &str, config: &Config) -> Result<Box<dyn Processor>> {
+    Ok(match name {
         "BlockRelabelProcessor" => Box::new(BlockRelabelProcessor::new(config)?),
         "LineMergeProcessor" => Box::new(LineMergeProcessor::new(config)?),
         "BlockquoteProcessor" => Box::new(BlockquoteProcessor::new(config)?),
@@ -139,9 +136,9 @@ fn processor(name: &str, config: &Config) -> Result<Option<Box<dyn Processor>>> 
         "DocumentTOCProcessor" => Box::new(DocumentTocProcessor),
         "ReferenceProcessor" => Box::new(ReferenceProcessor),
         "BlankPageProcessor" => Box::new(BlankPageProcessor::new(config)?),
-        "DebugProcessor" => return Ok(None),
+        "DebugProcessor" => Box::new(DebugProcessor::new(config)?),
         _ => return Err(format!("unknown processor {name}").into()),
-    }))
+    })
 }
 
 impl Converter {

@@ -63,6 +63,16 @@ pub enum Source {
     Processor,
 }
 
+impl Source {
+    pub fn name(self) -> &'static str {
+        match self {
+            Source::Layout => "layout",
+            Source::Heuristics => "heuristics",
+            Source::Processor => "processor",
+        }
+    }
+}
+
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct BlockMetadata {
     pub llm_request_count: i64,
@@ -74,6 +84,17 @@ pub struct BlockMetadata {
 }
 
 impl BlockMetadata {
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "llm_request_count": self.llm_request_count,
+            "llm_error_count": self.llm_error_count,
+            "llm_tokens_used": self.llm_tokens_used,
+            "previous_text": self.previous_text,
+            "previous_type": self.previous_type,
+            "previous_order": self.previous_order,
+        })
+    }
+
     pub fn merge(&mut self, other: &Self) {
         self.llm_request_count += other.llm_request_count;
         self.llm_error_count += other.llm_error_count;

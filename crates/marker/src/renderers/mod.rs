@@ -159,14 +159,7 @@ pub fn metadata(document: &mut Document) -> Value {
                 "page_id": page.number(),
                 "text_extraction_method": page.block.method.map(|m| m.name()),
                 "block_counts": counts.iter().map(|(kind, n)| json!([kind.name(), n])).collect::<Vec<_>>(),
-                "block_metadata": {
-                    "llm_request_count": total.llm_request_count,
-                    "llm_error_count": total.llm_error_count,
-                    "llm_tokens_used": total.llm_tokens_used,
-                    "previous_text": total.previous_text,
-                    "previous_type": total.previous_type,
-                    "previous_order": total.previous_order,
-                },
+                "block_metadata": total.to_json(),
             })
         })
         .collect();

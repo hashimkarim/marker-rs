@@ -85,8 +85,10 @@ Work in this order, finishing each with its comparison before the next:
 | `vllm` | done with made-up answers | `parity/surya.sh vllm made-up`: 5/5 documents and 210/210 pages equal, tolerance 0; every question of the port was also asked by Python |
 | `balanced` | done with made-up answers | `parity/surya.sh balanced made-up`: 5/5 documents and 210/210 pages equal (one in a process of its own, as in `no_ocr`), tolerance 0; the same questions |
 | markdown2 2.5.6 with `tables` (`markdown`) | done | `parity/calls.sh markdown2`: 40000/40000 random texts equal |
-| Debug processor | not started | |
-| Language model processors and services | not started | |
+| WebP encoding (Pillow defaults) | done | `parity/ops.sh webp`: 1000/1000 files byte-equal |
+| The same with a real server: `balanced` with llama.cpp's answers | done | `parity/surya.sh balanced real`: 10/10, 5/5 documents and 210/210 pages equal (one in a process of its own), tolerance 0, when both sides get the same answers |
+| Language model processors (table, table merge, form, complex region, image description, equation, handwriting, math block, section headers, page correction) and services (Gemini, Vertex, Claude, OpenAI, Azure, OpenRouter, Ollama) | done with made-up answers; no real service was used | `parity/llm.sh <service> <mode>`: a stand-in HTTP server answers both sides. Request bodies, schemas and headers come from the Python clients' real requests. `fast` with every service: 10/10 documents equal. `vllm` with Gemini, Vertex, Claude, OpenAI and OpenRouter: 210/210 pages equal; tolerance 0; the same questions |
+| Debug processor | done | `parity/stage.sh debug`: 2/2 documents and 210/210 pages equal in `blocks.json` and page images; the drawn text differs, see below |
 | Images, DOCX, PPTX, XLSX, HTML, EPUB | not started | |
 | Table and OCR converters, configuration, CLI commands, server | not started | |
 
@@ -127,3 +129,19 @@ Marker never reaches these, so they are not ported:
   in the order its threads finish, so Python does not always agree with itself.
   The port gives Python's result with one thread (`OMP_NUM_THREADS=1`), which
   the comparison uses.
+- **Debug images are drawn.** Pillow stops with `raqm_layout() failed` when the
+  text of a line ends in a newline, and so does Python with `--debug`. The port
+  draws the image. Boxes are the same; the labels are drawn by another
+  rasterizer, so their pixels differ.
+- **Several questions at once to a language model.** In `fast`, Python renders
+  the page images for `max_concurrency` questions on several threads. PDFium
+  does not allow that: Python crashes or draws wrong pixels now and then. The
+  port draws on one thread and only asks on several.
+- **Page correction ends.** Python asks for a new page order until the model is
+  satisfied or Python's recursion limit is reached. The port stops after 100
+  rounds for a page.
+- **The font is downloaded when it is first needed,** not on every start.
+- **Google credentials.** Service account keys, user credentials and the
+  metadata server work. External account, impersonated and GDCH credentials are
+  not supported: they are separate sign-in systems of Google's library that
+  Marker does not mention.

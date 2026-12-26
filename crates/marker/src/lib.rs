@@ -3,6 +3,7 @@
 pub mod builders;
 pub mod config;
 pub mod converter;
+pub mod font;
 pub mod log;
 pub mod ocr;
 pub mod processors;

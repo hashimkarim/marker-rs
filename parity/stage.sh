@@ -18,7 +18,7 @@ one() { # corpus-name corpus-dir
   python3 "$here/compare.py" "$ref" "$port" --differing "$list" "${@:3}"
   repeat_alone "$stage" "$2" "$list" "$D/stages/alone/$stage/$1" "${@:3}"
 }
-one docs "$D/bench/docs" "$@" > "$D/tmp/$stage-docs.txt" 2>&1 &
+one docs "${DOCS:-$D/bench/docs}" "$@" > "$D/tmp/$stage-docs.txt" 2>&1 &
 one olmocr "$D/bench/olmocr/pdfs" "$@" > "$D/tmp/$stage-olmocr.txt" 2>&1 &
 wait
 tail -n "${LINES_SHOWN:-40}" "$D/tmp/$stage-docs.txt" "$D/tmp/$stage-olmocr.txt"

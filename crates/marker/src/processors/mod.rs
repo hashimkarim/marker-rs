@@ -1,6 +1,7 @@
 //! Improve a document after its blocks are known.
 
 mod blocks;
+mod debug;
 mod equation;
 mod headings;
 mod kmeans;
@@ -21,6 +22,7 @@ pub use blocks::{
     BlankPageProcessor, BlockRelabelProcessor, CodeProcessor, DocumentTocProcessor, FootnoteProcessor,
     PageHeaderProcessor, ReferenceProcessor,
 };
+pub use debug::DebugProcessor;
 pub use equation::{EquationProcessor, fix_latex};
 pub use headings::{SectionHeaderProcessor, bucket_headings};
 pub use lists::ListProcessor;

@@ -288,6 +288,23 @@ def vllm(path):
 
 
 @stage
+def debug(path):
+    """Every block with all its data, as the debug processor writes them."""
+    import tempfile
+
+    from marker.converters.pdf import PdfConverter
+    from marker.models import create_model_dict
+
+    with tempfile.TemporaryDirectory() as folder:
+        config = {"mode": "no_ocr", "debug_json": True, "debug_data_folder": folder}
+        document = PdfConverter(create_model_dict(), config=config).build_document(str(path))
+        pages = json.loads((Path(document.debug_data_path) / "blocks.json").read_text())
+        for block in (block for page in pages for block in page["children"]):
+            block["formats"] = sorted(block.get("formats") or [])  # a set, in a random order
+        return pages
+
+
+@stage
 def llm(path):
     return document(path, **json.loads(os.environ["LLM_CONFIG"]))
 

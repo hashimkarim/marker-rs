@@ -158,12 +158,7 @@ fn crc32(bytes: impl IntoIterator<Item = u8>) -> u32 {
 
 /// What a block is after a step, without the fields that no step has set.
 fn block_state(block: &marker::schema::Block) -> Value {
-    let source = match block.source {
-        marker::schema::Source::Layout => "layout",
-        marker::schema::Source::Heuristics => "heuristics",
-        marker::schema::Source::Processor => "processor",
-    };
-    let mut out = json!({"polygon": block.polygon.0, "source": source});
+    let mut out = json!({"polygon": block.polygon.0, "source": block.source.name()});
     let mut set = |name: &str, on: bool, value: Value| {
         if on {
             out[name] = value;
@@ -245,6 +240,27 @@ fn llm_config() -> marker::config::Config {
     serde_json::from_str(&text).expect("LLM_CONFIG is a JSON object")
 }
 
+/// Every block with all its data, as the debug processor writes them.
+fn debug(path: &Path) -> Result<Value, Error> {
+    use marker::converter::Converter;
+    use marker::renderers::Format;
+    let folder = std::env::temp_dir().join(format!("debug-{}-{:?}", std::process::id(), std::thread::current().id()));
+    let config = json!({"mode": "no_ocr", "debug_json": true, "debug_data_folder": folder});
+    let models = std::rc::Rc::new(marker::ocr::Models::new(Some(models()))?);
+    let converter = Converter::new(config.as_object().unwrap().clone(), models, Format::Markdown, None, None)?;
+    let document = converter.build(path, |_, _| {})?;
+    let text = std::fs::read_to_string(document.debug_data_path.ok_or("no debug data")?.join("blocks.json"))?;
+    std::fs::remove_dir_all(folder)?;
+    let mut pages: Value = serde_json::from_str(&text)?;
+    let pages_of = pages.as_array_mut().into_iter().flatten();
+    for block in pages_of.flat_map(|p| p["children"].as_array_mut().into_iter().flatten()) {
+        let mut formats = block["formats"].as_array().cloned().unwrap_or_default();
+        formats.sort_by_key(|f| f.to_string());
+        block["formats"] = formats.into();
+    }
+    Ok(pages)
+}
+
 fn mode(name: &str) -> marker::config::Config {
     [("mode".to_owned(), json!(name))].into_iter().collect()
 }
@@ -264,7 +280,8 @@ fn document(path: &Path, config: marker::config::Config) -> Result<Value, Error>
         Converter::new(config.clone(), models, Format::Markdown, Some(&names), service.as_deref())
     };
     let (first, second) = PROCESSORS.split_at(PROCESSORS.iter().position(|p| *p == "TableProcessor").unwrap() + 1);
-    let (converter, rest) = (part(first)?, part(second)?);
+    let second: Vec<&str> = second.iter().copied().filter(|p| *p != "DebugProcessor").collect();
+    let (converter, rest) = (part(first)?, part(&second)?);
     let mut steps = Vec::new();
     let mut last: std::collections::HashMap<String, Value> = Default::default();
     let mut after = |name: &str, document: &marker::schema::Document| {
@@ -325,6 +342,7 @@ fn main() -> Result<(), Error> {
         "pdftext" => pdftext,
         "indra" => indra,
         "provider" => provider,
+        "debug" => debug,
         "no_ocr" => |path: &Path| document(path, mode("no_ocr")),
         "fast" => |path: &Path| document(path, mode("fast")),
         "balanced" => |path: &Path| document(path, mode("balanced")),

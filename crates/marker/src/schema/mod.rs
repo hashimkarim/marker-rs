@@ -56,6 +56,53 @@ impl std::str::FromStr for BlockType {
 }
 
 impl BlockType {
+    /// What such a block is, in Python's words.
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::Line => "A line of text.",
+            Self::Span => "A span of text inside a line.",
+            Self::Char => "A single character inside a span.",
+            Self::FigureGroup => "A group that contains a figure and associated captions.",
+            Self::TableGroup => "A table along with associated captions.",
+            Self::ListGroup => "A group of list items that should be rendered together.",
+            Self::PictureGroup => "A picture along with associated captions.",
+            Self::Page => "A single page in the document.",
+            Self::Caption => {
+                "A text caption that is directly above or below an image or table. Only used for text describing the image or table.  "
+            }
+            Self::Code => "A programming code block.",
+            Self::Figure => "A chart or other image that contains data.",
+            Self::Footnote => "A footnote that explains a term or concept in the document.",
+            Self::Form => {
+                "A form, such as a tax form, that contains fields and labels.  It most likely doesn't have a table structure."
+            }
+            Self::Equation => "A block math equation.",
+            Self::Handwriting => "A region that contains handwriting.",
+            Self::TextInlineMath => {
+                "A text block that contains inline math.  This is not used for italic text or references - only for text that contains math."
+            }
+            Self::ListItem => {
+                "A list item that is part of a list.  This block is used to represent a single item in a list."
+            }
+            Self::PageFooter => "Text that appears at the bottom of a page, like a page number.",
+            Self::PageHeader => "Text that appears at the top of a page, like a page title.",
+            Self::Picture => "An image block that represents a picture.",
+            Self::SectionHeader => "The header of a section of text or other blocks.",
+            Self::Table => "A table of data, like a results table.  It will be in a tabular format.",
+            Self::Text => "A paragraph or line of text.",
+            Self::TableOfContents => "A table of contents.",
+            Self::Document => "",
+            Self::ComplexRegion => {
+                "A complex region that can consist of multiple different types of blocks mixed with images. This block is chosen when it is difficult to categorize the region as a single block type."
+            }
+            Self::TableCell => "A cell in a table.",
+            Self::Reference => "A reference to this block from another block.",
+            Self::Bibliography => "A bibliography or list of references.",
+            Self::ChemicalBlock => "A chemical structure or reaction block.",
+            Self::Diagram => "A diagram block, e.g. a flowchart or schematic.",
+        }
+    }
+
     /// The block type of a layout label, or `None` to drop the box.
     pub fn from_layout_label(label: &str) -> Option<Self> {
         match label {
