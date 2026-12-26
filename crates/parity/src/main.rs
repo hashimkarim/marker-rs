@@ -1,6 +1,8 @@
 //! `parity <stage> <input-dir> <output-dir>`: writes one JSON file per
 //! document, in the layout `parity/reference.py` uses for Python.
 
+mod ops;
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -51,6 +53,9 @@ fn pdftext(path: &Path) -> Result<Value, Error> {
 
 fn main() -> Result<(), Error> {
     let args: Vec<String> = std::env::args().collect();
+    if args.get(1).is_some_and(|a| a == "ops") {
+        return ops::replay();
+    }
     let [_, stage, input, output] = args.as_slice() else {
         return Err("usage: parity <stage> <input-dir> <output-dir>".into());
     };

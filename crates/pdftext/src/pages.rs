@@ -183,7 +183,7 @@ fn is_perpendicular(a: f64, b: f64) -> bool {
     }
     let diff = (a - b).abs() % (2.0 * PI);
     let diff = if 2.0 * PI - diff < diff { 2.0 * PI - diff } else { diff };
-    45f64 * (PI / 180.0) <= diff && diff <= 135f64 * (PI / 180.0)
+    (45f64 * (PI / 180.0)..=135f64 * (PI / 180.0)).contains(&diff)
 }
 
 fn get_blocks(lines: Vec<Line>) -> Vec<Block> {

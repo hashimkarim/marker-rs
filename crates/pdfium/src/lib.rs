@@ -385,7 +385,7 @@ impl Page {
             }
             (fns.FPDFBitmap_Destroy)(bitmap);
         }
-        for pixel in buffer.chunks_exact_mut(3) {
+        for pixel in buffer.as_chunks_mut::<3>().0 {
             pixel.swap(0, 2);
         }
         Ok(Bitmap { width, height, rgb: buffer })

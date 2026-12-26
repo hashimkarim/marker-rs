@@ -5,6 +5,9 @@ use crate::schema::Font;
 use pdfium::{Error, Result, TextPage};
 use pyext::round0;
 
+/// Name, flags, size bits, weight.
+type FontKey = (Vec<u8>, i32, u64, i32);
+
 /// Character data for one page, one entry per surviving PDFium character.
 #[derive(Default)]
 pub struct PageChars {
@@ -40,8 +43,8 @@ pub fn get_chars(
     let (page_width, page_height) = page_dimensions(page_bbox);
     let mut out = PageChars::default();
     let mut buffer = Vec::new();
-    let mut font_ids: HashMap<(Vec<u8>, i32, u64, i32), usize> = HashMap::new();
-    let mut previous: Option<((Vec<u8>, i32, u64, i32), usize)> = None;
+    let mut font_ids: HashMap<FontKey, usize> = HashMap::new();
+    let mut previous: Option<(FontKey, usize)> = None;
 
     for i in 0..n {
         // Lone surrogates and out-of-range codes cannot be text

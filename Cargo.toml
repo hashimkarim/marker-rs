@@ -10,6 +10,7 @@ publish = false
 
 [workspace.dependencies]
 pdfium = { path = "crates/pdfium" }
+imgops = { path = "crates/imgops" }
 pyext = { path = "crates/pyext" }
 clap = { version = "4", features = ["derive", "string"] }
 pdftext = { path = "crates/pdftext" }

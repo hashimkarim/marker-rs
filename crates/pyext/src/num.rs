@@ -118,6 +118,139 @@ pub fn pairwise_sum_f32(a: &[f32]) -> f32 {
     pairwise_sum_f32(&a[..half]) + pairwise_sum_f32(&a[half..])
 }
 
+/// `numpy.mean` of a contiguous float64 array.
+pub fn mean(a: &[f64]) -> f64 {
+    pairwise_sum(a) / a.len() as f64
+}
+
+/// `numpy.mean` of a contiguous float32 array, in float32.
+pub fn mean_f32(a: &[f32]) -> f32 {
+    pairwise_sum_f32(a) / a.len() as f32
+}
+
+/// `numpy.median` of a float32 array, in float32.
+pub fn median_f32(values: &[f32]) -> f32 {
+    let mut sorted = values.to_vec();
+    sorted.sort_by(f32::total_cmp);
+    let n = sorted.len();
+    if n % 2 == 1 { sorted[n / 2] } else { (sorted[n / 2 - 1] + sorted[n / 2]) / 2.0 }
+}
+
+/// `numpy.std` of a contiguous float64 array.
+pub fn std_dev(a: &[f64]) -> f64 {
+    let m = mean(a);
+    let squares: Vec<f64> = a.iter().map(|x| (x - m) * (x - m)).collect();
+    (pairwise_sum(&squares) / a.len() as f64).sqrt()
+}
+
+/// `numpy.std` of a contiguous float32 array, in float32.
+pub fn std_f32(a: &[f32]) -> f32 {
+    let m = mean_f32(a);
+    let squares: Vec<f32> = a.iter().map(|x| (x - m) * (x - m)).collect();
+    (pairwise_sum_f32(&squares) / a.len() as f32).sqrt()
+}
+
+#[inline(always)]
+fn fma(a: f32, b: f32, c: f32) -> f32 {
+    // the product is exact in f64
+    (a as f64 * b as f64 + c as f64) as f32
+}
+
+/// Coefficients of numpy's `npy_simd_data.h`, highest power first.
+#[allow(clippy::excessive_precision)]
+mod poly {
+    pub const EXP_P: [f32; 6] = [
+        5.082762527590693718096e-04,
+        6.757896990527504603057e-03,
+        5.114512081637298353406e-02,
+        2.473615434895520810817e-01,
+        7.257664613233124478488e-01,
+        9.999999999980870924916e-01,
+    ];
+    pub const EXP_Q: [f32; 3] = [2.159509375685829852307e-02, -2.742335390411667452936e-01, 1.0];
+    pub const LN2_HIGH: f32 = -6.93145752e-1;
+    pub const LN2_LOW: f32 = -1.42860677e-6;
+    pub const LOG_P: [f32; 6] = [
+        2.589979117907922693523e-02,
+        3.808837741388407920751e-01,
+        1.480000633576506585156e+00,
+        2.112677543073053063722e+00,
+        9.999999999999998702752e-01,
+        0.0,
+    ];
+    pub const LOG_Q: [f32; 6] = [
+        5.875095403124574342950e-03,
+        1.546476374983906719538e-01,
+        9.864942958519418960339e-01,
+        2.453006071784736363091e+00,
+        2.612677543073109236779e+00,
+        1.0,
+    ];
+}
+
+#[inline(always)]
+fn horner(coefficients: &[f32], x: f32) -> f32 {
+    coefficients[1..].iter().fold(coefficients[0], |acc, &c| fma(acc, x, c))
+}
+
+/// `numpy.exp` for float32 (its AVX2 kernel, which is not libm's `expf`).
+pub fn exp_f32(x: f32) -> f32 {
+    if x.is_nan() {
+        return x;
+    }
+    if x >= 88.722_84 {
+        return f32::INFINITY;
+    }
+    if x <= -103.972_08 {
+        return 0.0;
+    }
+    const MAGIC: f32 = 12_582_912.0;
+    let quadrant = (x * std::f32::consts::LOG2_E + MAGIC) - MAGIC;
+    let r = fma(quadrant, poly::LN2_LOW, fma(quadrant, poly::LN2_HIGH, x));
+    let value = horner(&poly::EXP_P, r) / horner(&poly::EXP_Q, r);
+    // scale by a power of two, through f64 so that subnormal results round once
+    (value as f64 * f64::from_bits(((1023 + quadrant as i64) as u64) << 52)) as f32
+}
+
+/// `numpy.log` for float32 (its AVX2 kernel).
+pub fn log_f32(x: f32) -> f32 {
+    if x.is_nan() || x < 0.0 {
+        return f32::NAN;
+    }
+    if x == 0.0 {
+        return f32::NEG_INFINITY;
+    }
+    if x.is_infinite() {
+        return x;
+    }
+    let (normal, bias) = if x < f32::MIN_POSITIVE { (x * 8_388_608.0, 23) } else { (x, 0) };
+    let bits = normal.to_bits();
+    // mantissa in [1/2, 1), doubled when at most sqrt(1/2)
+    let mut exponent = ((bits >> 23) as i32 - 126 - bias) as f32;
+    let mut m = f32::from_bits(bits & 0x007F_FFFF | 0x3F00_0000);
+    if m <= std::f32::consts::FRAC_1_SQRT_2 {
+        m += m;
+        exponent -= 1.0;
+    }
+    let y = m - 1.0;
+    fma(exponent, std::f32::consts::LN_2, horner(&poly::LOG_P, y) / horner(&poly::LOG_Q, y))
+}
+
+/// `numpy.logaddexp` for float32.
+pub fn logaddexp_f32(x: f32, y: f32) -> f32 {
+    if x == y {
+        return x + std::f32::consts::LN_2;
+    }
+    let d = x - y;
+    if d > 0.0 {
+        x + (-d).exp().ln_1p()
+    } else if d <= 0.0 {
+        y + d.exp().ln_1p()
+    } else {
+        d
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

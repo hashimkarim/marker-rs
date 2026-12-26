@@ -68,7 +68,10 @@ Work in this order, finishing each with its comparison before the next:
 
 | Component | State | Proof |
 | --- | --- | --- |
-| Everything | not started | |
+| Comparison harness (`parity/`) | done for the stages below | `parity/stage.sh <stage>`, `parity/ops.sh` |
+| pdftext 0.7.1: text, links, references, tables, plain text, CLI | done | `parity/stage.sh pdftext`: 5/5 documents and 210/210 olmOCR pages equal, tolerance 0 |
+| numpy, OpenCV and Pillow operations used by Indra (`imgops`, `pyext`) | done | `parity/ops.sh`: all random cases equal, tolerance 0 |
+| Everything else | not started | |
 
 ## Deliberate differences
 
