@@ -20,6 +20,7 @@ pictures.workspace = true
 pyext.workspace = true
 soup.workspace = true
 surya.workspace = true
+weasy.workspace = true
 
 pdftext.workspace = true
 serde_json.workspace = true

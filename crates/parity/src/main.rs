@@ -3,6 +3,7 @@
 
 mod calls;
 mod ops;
+mod weasy;
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -388,6 +389,7 @@ fn main() -> Result<(), Error> {
         "provider" => provider,
         "images" => images,
         "html" => html,
+        "styles" => weasy::styles,
         "debug" => debug,
         "no_ocr" => |path: &Path| document(path, mode("no_ocr")),
         "fast" => |path: &Path| document(path, mode("fast")),

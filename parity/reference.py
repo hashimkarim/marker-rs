@@ -385,6 +385,68 @@ def llm(path):
     return document(path, **json.loads(os.environ["LLM_CONFIG"]))
 
 
+def css_value(value):
+    """A value of a style as JSON. Sets are in any order."""
+    from tinycss2.color4 import Color
+    from weasyprint.css.properties import Dimension
+    from weasyprint.images import Gradient
+
+    if isinstance(value, Dimension):
+        return f"{float(value.value)}{value.unit or ''}"
+    if isinstance(value, Color):
+        return ["color", value.space, *(None if c is None else float(c) for c in value.coordinates), float(value.alpha)]
+    if isinstance(value, Gradient):
+        colors = [css_value(color) for color in value.colors]
+        line = [getattr(value, name, None) for name in ("direction_type", "direction", "shape", "size", "center")]
+        return [type(value).__name__, colors, css_value(value.stop_positions), value.repeating, css_value(line)]
+    if isinstance(value, set):
+        return sorted(value)
+    if isinstance(value, (tuple, list)):
+        if len(value) == 2 and value[0] in ("linear-gradient", "radial-gradient"):
+            return css_value(value[1])
+        return [css_value(v) for v in value]
+    if isinstance(value, bool) or value is None:
+        return value
+    return float(value) if isinstance(value, (int, float)) else str(value)[:80]
+
+
+def tree(element):
+    if not isinstance(element.tag, str):
+        return "<!>"
+    children = [element.text or ""]
+    for child in element:
+        children += [tree(child), child.tail or ""]
+    return [element.tag, dict(sorted(element.attrib.items())), [c for c in children if c]]
+
+
+@stage
+def styles(path):
+    """The tree of a page, and what its style sheets give to each element."""
+    import weasyprint
+    from weasyprint.css import get_all_computed_styles
+    from weasyprint.css.properties import INITIAL_VALUES
+    from weasyprint.css.targets import TargetCollector
+
+    page = weasyprint.HTML(string=path.read_text(encoding="utf-8", errors="replace"))
+    get = get_all_computed_styles(page, [weasyprint.CSS(string=EXTRA_CSS)], target_collector=TargetCollector())
+    ids = {element: i for i, element in enumerate(page.etree_element.iter())}
+    out = []
+    for element, pseudo in sorted(get._computed_styles, key=lambda key: (ids[key[0]], key[1] or "")):
+        style = get(element, pseudo)
+        values = {name: style[name] for name in INITIAL_VALUES}
+        values = {name: css_value(value) for name, value in values.items()}
+        values = {name: value for name, value in values.items() if value != css_value(INITIAL_VALUES[name])}
+        out.append([element.tag, pseudo, values])
+    return {"tree": tree(page.etree_element), "styles": out}
+
+
+# What Marker adds to pages, without the font.
+EXTRA_CSS = """
+body { font-family: GoNotoCurrent-Regular, sans-serif; font-variant-ligatures: none;
+  font-feature-settings: "liga" 0; text-rendering: optimizeLegibility; }
+"""
+
+
 def run_one(job):
     name, pdf, out = job
     out.parent.mkdir(parents=True, exist_ok=True)
