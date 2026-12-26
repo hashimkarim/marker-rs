@@ -427,8 +427,8 @@ def styles(path):
     from weasyprint.css.properties import INITIAL_VALUES
     from weasyprint.css.targets import TargetCollector
 
-    page = weasyprint.HTML(string=path.read_text(encoding="utf-8", errors="replace"))
-    get = get_all_computed_styles(page, [weasyprint.CSS(string=EXTRA_CSS)], target_collector=TargetCollector())
+    page, extra = web_page(path)
+    get = get_all_computed_styles(page, extra, target_collector=TargetCollector())
     ids = {element: i for i, element in enumerate(page.etree_element.iter())}
     out = []
     for element, pseudo in sorted(get._computed_styles, key=lambda key: (ids[key[0]], key[1] or "")):
@@ -440,6 +440,30 @@ def styles(path):
     return {"tree": tree(page.etree_element), "styles": out}
 
 
+def web_page(path):
+    """The page that a file becomes, and the styles that Marker adds."""
+    import weasyprint
+    from marker.providers.registry import provider_from_ext
+
+    if path.suffix == ".html":
+        text = path.read_text(encoding="utf-8", errors="replace")
+        return weasyprint.HTML(string=text), [weasyprint.CSS(string=EXTRA_CSS)]
+
+    class Seen(BaseException):
+        pass
+
+    def see(self, target, stylesheets):
+        raise Seen(self, stylesheets)
+
+    write_pdf, weasyprint.HTML.write_pdf = weasyprint.HTML.write_pdf, see
+    try:
+        provider_from_ext(str(path))(str(path))
+    except Seen as seen:
+        return seen.args
+    finally:
+        weasyprint.HTML.write_pdf = write_pdf
+
+
 def weasy_document(path):
     """What WeasyPrint has before layout: its context and the root box."""
     import weasyprint
@@ -448,8 +472,8 @@ def weasy_document(path):
     from weasyprint.formatting_structure.build import build_formatting_structure
     from weasyprint.text.fonts import FontConfiguration
 
-    page = weasyprint.HTML(string=path.read_text(encoding="utf-8", errors="replace"))
-    options = {**weasyprint.DEFAULT_OPTIONS, "stylesheets": [weasyprint.CSS(string=EXTRA_CSS)]}
+    page, styles = web_page(path)
+    options = {**weasyprint.DEFAULT_OPTIONS, "stylesheets": styles}
     counters = CounterStyle()
     context = Document._build_layout_context(page, FontConfiguration(), counters, options)
     root = build_formatting_structure(

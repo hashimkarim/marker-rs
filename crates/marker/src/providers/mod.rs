@@ -2,6 +2,7 @@
 
 mod image;
 mod pdf;
+mod web;
 
 use std::fs::File;
 use std::io::Read;
@@ -19,6 +20,7 @@ use crate::schema::{Polygon, ProviderLine};
 
 pub use image::ImageFile;
 pub(crate) use pdf::check_page_range;
+pub use web::WebPage;
 pub use pdf::{PdfFile, PdfProvider, alphanum_ratio};
 
 /// What the pipeline needs from an input file.

@@ -159,6 +159,11 @@ pub fn styles(path: &Path) -> Result<Value, Error> {
 }
 
 fn document(path: &Path) -> Result<Document, Error> {
+    if path.extension().is_none_or(|e| e != "html") {
+        let page = marker::providers::WebPage::read(path)?;
+        let styles: Vec<&str> = page.styles.iter().map(String::as_str).collect();
+        return Ok(Document::open(&page.html, page.base_url.as_deref(), &styles)?);
+    }
     let html = String::from_utf8_lossy(&std::fs::read(path)?).into_owned();
     Ok(Document::open(&html, None, &[EXTRA_CSS])?)
 }
