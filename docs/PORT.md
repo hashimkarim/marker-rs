@@ -80,7 +80,7 @@ Work in this order, finishing each with its comparison before the next:
 | Blank-area check (`utils/image.py`) | done | `parity/ops.sh ink`: 20000/20000 equal |
 | Text helpers of the builders and processors: `fix_latex`, `clean_html`, garble score, script check, header similarity, heading levels (k-means) | done | `parity/calls.sh blocks`: 100000/100000 calls and 4000/4000 heading sets equal |
 | Schema, builders, the 19 processors without a language model, renderers: Markdown, HTML, JSON, chunks, OCR JSON, images, metadata; `no_ocr` | done | `parity/stage.sh no_ocr`: 5/5 documents and 210/210 pages equal after every processor and in every output, tolerance 0 |
-| The same in `fast` | comparison running | `parity/stage.sh fast` |
+| The same in `fast` | done | `parity/stage.sh fast`: 5/5 documents and 210/210 pages equal, tolerance 0 |
 | Debug processor | not started | |
 | `balanced`, `vllm`, language model processors and services | not started | |
 | Images, DOCX, PPTX, XLSX, HTML, EPUB | not started | |
