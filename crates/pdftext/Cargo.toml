@@ -1,0 +1,13 @@
+[package]
+name = "pdftext"
+description = "Port of pdftext 0.7.1: structured text extraction from the PDF text layer"
+version = "0.7.1"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+pdfium.workspace = true
+pyext.workspace = true
+serde_json.workspace = true
+clap.workspace = true
