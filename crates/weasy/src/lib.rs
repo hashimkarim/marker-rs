@@ -1,10 +1,15 @@
 //! HTML and CSS to PDF: the parts of WeasyPrint 63.1 that Marker uses.
 
+pub mod boxes;
 pub mod css;
 pub mod dom;
 pub mod gradient;
+pub mod images;
+pub mod layout;
 pub mod text;
 pub mod url;
+
+pub use boxes::build::Document;
 
 use std::cell::RefCell;
 

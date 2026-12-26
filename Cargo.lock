@@ -2022,8 +2022,14 @@ name = "weasy"
 version = "2.2.1"
 dependencies = [
  "encoding_rs",
+ "flate2",
  "html5ever",
+ "libc",
+ "libloading",
+ "pictures",
  "pyext",
+ "tempfile",
+ "zip",
 ]
 
 [[package]]

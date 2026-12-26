@@ -129,6 +129,8 @@ fn lab_to_xyz([l, a, b]: [f64; 3]) -> [f64; 3] {
     [f(a / 500.0 + f1) * D50[0], y * D50[1], f(f1 - b / 200.0) * D50[2]]
 }
 
+/// The numbers are as in the reference.
+#[allow(clippy::excessive_precision)]
 fn oklab_to_xyz(lab: [f64; 3]) -> [f64; 3] {
     const TO_XYZ: [[f64; 3]; 3] = [
         [1.2268798733741557, -0.5578149965554813, 0.28139105017721583],

@@ -272,9 +272,11 @@ impl Style {
                     None => tokens.push(token.clone()),
                 }
             }
-            specified = pending
-                .solve(&tokens, property)
-                .unwrap_or({ if property.is_inherited() { Specified::Inherit } else { Specified::Initial } });
+            specified = pending.solve(&tokens, property).unwrap_or(if property.is_inherited() {
+                Specified::Inherit
+            } else {
+                Specified::Initial
+            });
         }
         // Whether the value is computed already.
         let (mut value, mut is_done) = match (specified, parent) {
@@ -443,6 +445,17 @@ fn link_types(dom: &Dom, id: Id) -> Vec<String> {
     rel.split([' ', '\t', '\n', '\x0c', '\r']).filter(|t| !t.is_empty()).map(|t| t.to_ascii_lowercase()).collect()
 }
 
+/// Where relative addresses start.
+fn base_url(dom: &Dom, root: Id, outer: Option<String>) -> Option<String> {
+    let element = dom.subtree(root).into_iter().find(|id| dom.element(*id).is_some_and(|e| &*e.name == "base"));
+    let address = element.map_or("", |id| pyext::strip(dom.attribute(id, "href").unwrap_or_default()));
+    match outer.filter(|b| !b.is_empty()) {
+        outer if address.is_empty() => outer,
+        Some(outer) => Some(crate::url::join(&outer, address)),
+        None => Some(address.to_owned()),
+    }
+}
+
 /// The style sheets in a document.
 fn own_sheets(dom: &Dom, root: Id, base: Option<&str>, counters: &mut counters::Styles) -> Vec<Sheet> {
     let mut sheets = Vec::new();
@@ -484,6 +497,7 @@ impl Styles {
         let user: Vec<Sheet> = user.iter().map(|css| sheet::read(css, None, &mut counters)).collect();
         let mut counters = counters::Styles::default();
         let root = dom.root()?;
+        let base = base_url(&dom, root, base);
         let mut sheets = vec![(sheet::read(BROWSER, None, &mut counters), Origin::Browser)];
         let own = own_sheets(&dom, root, base.as_deref(), &mut counters);
         sheets.extend(own.into_iter().map(|sheet| (sheet, Origin::Author)));

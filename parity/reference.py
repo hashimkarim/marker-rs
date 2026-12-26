@@ -440,6 +440,74 @@ def styles(path):
     return {"tree": tree(page.etree_element), "styles": out}
 
 
+def weasy_document(path):
+    """What WeasyPrint has before layout: its context and the root box."""
+    import weasyprint
+    from weasyprint.css.counters import CounterStyle
+    from weasyprint.document import Document
+    from weasyprint.formatting_structure.build import build_formatting_structure
+    from weasyprint.text.fonts import FontConfiguration
+
+    page = weasyprint.HTML(string=path.read_text(encoding="utf-8", errors="replace"))
+    options = {**weasyprint.DEFAULT_OPTIONS, "stylesheets": [weasyprint.CSS(string=EXTRA_CSS)]}
+    counters = CounterStyle()
+    context = Document._build_layout_context(page, FontConfiguration(), counters, options)
+    root = build_formatting_structure(
+        page.etree_element, context.style_for, context.get_image_from_uri, page.base_url, context.target_collector,
+        counters, context.footnotes)
+    return page, context, root
+
+
+SIDES = ("top", "right", "bottom", "left")
+BOX_STYLE = ("display", "position", "float", "white_space", "margin_top", "width", "border_collapse")
+
+
+def border_lines(grid):
+    return [[[style, float(width), css_value(color)] for _, (style, width, color) in row] for row in grid]
+
+
+def box_tree(box, details):
+    """A box and what is in it. `details` adds more to each box."""
+    from weasyprint.formatting_structure import boxes
+
+    out = {"type": type(box).__name__, "tag": box.element_tag}
+    if box.leading_collapsible_space or box.trailing_collapsible_space:
+        out["spaces"] = [bool(box.leading_collapsible_space), bool(box.trailing_collapsible_space)]
+    if isinstance(box, boxes.TextBox):
+        out["text"] = box.text
+    if isinstance(box, boxes.ReplacedBox):
+        out["image"] = [None if v is None else float(v) for v in box.replacement.get_intrinsic_size(1, 16)]
+    if isinstance(box, boxes.TableCellBox):
+        out["cell"] = [getattr(box, "grid_x", 0), box.colspan, box.rowspan]
+    if isinstance(box, boxes.TableBox):
+        out["columns"] = [box_tree(group, details) for group in getattr(box, "column_groups", ())]
+        grid = getattr(box, "collapsed_border_grid", None)
+        out["borders"] = grid and [border_lines(part) for part in grid]
+    if box.string_set:
+        out["strings"] = [list(pair) for pair in box.string_set]
+    if box.bookmark_label:
+        out["bookmark"] = box.bookmark_label
+    out.update(details(box))
+    if not isinstance(box, (boxes.TextBox, boxes.ReplacedBox)):
+        out["children"] = [box_tree(child, details) for child in box.children]
+    return out
+
+
+@stage
+def boxes(path):
+    """The boxes of a page before layout."""
+    _, context, root = weasy_document(path)
+
+    def details(box):
+        out = {"style": [css_value(box.style[name]) for name in BOX_STYLE]}
+        if hasattr(box, "border_left_width"):
+            out["border"] = [float(getattr(box, f"border_{side}_width")) for side in SIDES]
+        return out
+
+    footnotes = [box_tree(box, details) for box in context.footnotes]
+    return {"root": box_tree(root, details), "footnotes": footnotes, "overflow": root.viewport_overflow}
+
+
 # What Marker adds to pages, without the font.
 EXTRA_CSS = """
 body { font-family: GoNotoCurrent-Regular, sans-serif; font-variant-ligatures: none;

@@ -189,7 +189,9 @@ pub fn compute(style: &Style, property: P, value: Value) -> Value {
         P::VerticalAlign => match &value {
             value if value.is("super") => Value::Num(style.num(P::FontSize) * 0.5),
             value if value.is("sub") => Value::Num(style.num(P::FontSize) * -0.5),
-            Value::Dim(percent, Unit::Percent) => Value::Num(text::strut(style).0 * percent / 100.0),
+            Value::Dim(percent, Unit::Percent) => {
+                Value::Num(text::strut(style, &text::Fonts::of_system()).0 * percent / 100.0)
+            }
             value => number(style, value),
         },
         _ => value,

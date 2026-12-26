@@ -3,6 +3,8 @@
 use std::path::Path;
 
 use serde_json::{Map, Value, json};
+use weasy::Document;
+use weasy::boxes::{BorderLine, BoxRef, Kind as Box, REPLACED, TABLE};
 use weasy::css::color::{Paint, Space};
 use weasy::css::property::Property;
 use weasy::css::style::{Style, Styles};
@@ -153,4 +155,103 @@ pub fn styles(path: &Path) -> Result<Value, Error> {
         return Err(failure.into());
     }
     Ok(json!({"tree": tree(dom, styles.root), "styles": out}))
+}
+
+fn document(path: &Path) -> Result<Document, Error> {
+    let html = String::from_utf8_lossy(&std::fs::read(path)?).into_owned();
+    Ok(Document::open(&html, None, &[EXTRA_CSS])?)
+}
+
+fn class_name(new: &BoxRef) -> &'static str {
+    match new.kind {
+        Box::Block => "BlockBox",
+        Box::Line => "LineBox",
+        Box::Inline => "InlineBox",
+        Box::Text => "TextBox",
+        Box::InlineBlock => "InlineBlockBox",
+        Box::BlockReplaced => "BlockReplacedBox",
+        Box::InlineReplaced => "InlineReplacedBox",
+        Box::Table => "TableBox",
+        Box::InlineTable => "InlineTableBox",
+        Box::RowGroup => "TableRowGroupBox",
+        Box::Row => "TableRowBox",
+        Box::ColumnGroup => "TableColumnGroupBox",
+        Box::Column => "TableColumnBox",
+        Box::Cell => "TableCellBox",
+        Box::Caption => "TableCaptionBox",
+        Box::Page => "PageBox",
+        Box::Margin => "MarginBox",
+        Box::FootnoteArea => "FootnoteAreaBox",
+        Box::Flex => "FlexBox",
+        Box::InlineFlex => "InlineFlexBox",
+        Box::Grid => "GridBox",
+        Box::InlineGrid => "InlineGridBox",
+    }
+}
+
+fn border_lines(grid: &[Vec<BorderLine>]) -> Value {
+    let line = |(style, width, color): &BorderLine| json!([&**style, width, paint(Paint::Color(*color))]);
+    grid.iter().map(|row| row.iter().map(line).collect::<Value>()).collect()
+}
+
+/// A box and what is in it. `details` adds more to each box.
+fn box_tree(new: &BoxRef, details: &dyn Fn(&BoxRef, &mut Map<String, Value>)) -> Value {
+    let mut out = Map::new();
+    let is_nameless = matches!(new.kind, Box::Page | Box::Margin | Box::FootnoteArea);
+    out.insert("type".into(), class_name(new).into());
+    out.insert("tag".into(), if is_nameless { Value::Null } else { (&*new.tag).into() });
+    let spaces = [new.has_leading_space.get(), new.has_trailing_space.get()];
+    if spaces != [false; 2] {
+        out.insert("spaces".into(), json!(spaces));
+    }
+    if new.is_text() {
+        out.insert("text".into(), (&*new.text()).into());
+    }
+    if let Some(image) = &new.image {
+        let size = image.intrinsic_size(1.0, 16.0);
+        out.insert("image".into(), json!([size.width, size.height, size.ratio]));
+    }
+    if new.is_kind(Box::Cell) {
+        out.insert("cell".into(), json!([new.grid_x.get(), new.colspan.get(), new.rowspan.get()]));
+    }
+    if new.is_a(TABLE) {
+        let table = new.table();
+        out.insert("columns".into(), table.column_groups.iter().map(|c| box_tree(c, details)).collect());
+        let borders = table.borders.as_ref().map(|b| json!([border_lines(&b.vertical), border_lines(&b.horizontal)]));
+        out.insert("borders".into(), borders.unwrap_or_default());
+    }
+    if let Some(strings) = new.string_set.borrow().as_ref().filter(|s| !s.borrow().is_empty()) {
+        out.insert("strings".into(), strings.borrow().iter().map(|(name, text)| json!([&**name, text])).collect());
+    }
+    if let Some(label) = new.bookmark_label.borrow().as_ref().filter(|l| !l.is_empty()) {
+        out.insert("bookmark".into(), (&**label).into());
+    }
+    details(new, &mut out);
+    if !new.is_text() && !new.is_a(REPLACED) {
+        out.insert("children".into(), new.children().iter().map(|c| box_tree(c, details)).collect());
+    }
+    out.into()
+}
+
+pub fn boxes(path: &Path) -> Result<Value, Error> {
+    let document = document(path)?;
+    let (root, footnotes) = document.build().ok_or("no root")?;
+    let details = |new: &BoxRef, out: &mut Map<String, Value>| {
+        let properties = [
+            Property::Display,
+            Property::Position,
+            Property::Float,
+            Property::WhiteSpace,
+            Property::MarginTop,
+            Property::Width,
+            Property::BorderCollapse,
+        ];
+        out.insert("style".into(), properties.iter().map(|p| css_value(*p, &new.get(*p))).collect());
+        if !new.border.0[0].is_auto() {
+            out.insert("border".into(), new.border.0.iter().map(|b| b.get()).collect());
+        }
+    };
+    let footnotes: Value = footnotes.iter().map(|f| box_tree(f, &details)).collect();
+    let overflow = css_value(Property::Overflow, &root.viewport_overflow.borrow());
+    Ok(json!({"root": box_tree(&root, &details), "footnotes": footnotes, "overflow": overflow}))
 }

@@ -390,6 +390,7 @@ fn main() -> Result<(), Error> {
         "images" => images,
         "html" => html,
         "styles" => weasy::styles,
+        "boxes" => weasy::boxes,
         "debug" => debug,
         "no_ocr" => |path: &Path| document(path, mode("no_ocr")),
         "fast" => |path: &Path| document(path, mode("fast")),
