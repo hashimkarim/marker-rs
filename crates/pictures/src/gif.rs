@@ -67,6 +67,15 @@ fn next_frame(reader: &mut Reader) -> Option<Frame> {
     }
 }
 
+/// The transparent colour of the first frame.
+pub fn transparent(data: &[u8]) -> Option<u8> {
+    let mut reader = Reader::little(data);
+    reader.at = 10;
+    let flags = reader.u8().ok()?;
+    reader.take(2 + if flags & 128 != 0 { 6 << (flags & 7) } else { 0 }).ok()?;
+    next_frame(&mut reader)?.transparent
+}
+
 pub fn open(data: &[u8]) -> Result<Picture> {
     let mut reader = Reader::little(data);
     reader.at = 6;

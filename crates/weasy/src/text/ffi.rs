@@ -3,7 +3,7 @@
 
 #![allow(non_snake_case)]
 
-use std::ffi::{c_char, c_double, c_int, c_uint, c_void};
+use std::ffi::{c_char, c_double, c_float, c_int, c_uint, c_void};
 use std::sync::OnceLock;
 
 /// Pango's units in a pixel.
@@ -127,6 +127,8 @@ macro_rules! libraries {
 libraries! {
     "libgobject-2.0.so.0" {
         fn g_object_unref(object: *mut c_void);
+        fn g_object_ref(object: *mut c_void) -> *mut c_void;
+        fn g_free(memory: *mut c_void);
     }
     "libpango-1.0.so.0" {
         fn pango_layout_new(context: *mut PangoContext) -> *mut PangoLayout;
@@ -241,6 +243,10 @@ libraries! {
         fn hb_subset_input_glyph_set(input: *mut HbSubsetInput) -> *mut HbSet;
         fn hb_subset_input_set(input: *mut HbSubsetInput, kind: c_uint) -> *mut HbSet;
         fn hb_subset_input_set_flags(input: *mut HbSubsetInput, flags: c_uint);
+        fn hb_subset_input_pin_axis_to_default(input: *mut HbSubsetInput, face: *mut HbFace, axis: c_uint) -> c_int;
+        fn hb_subset_input_pin_axis_location(
+            input: *mut HbSubsetInput, face: *mut HbFace, axis: c_uint, value: c_float,
+        ) -> c_int;
         fn hb_subset_or_fail(source: *mut HbFace, input: *const HbSubsetInput) -> *mut HbFace;
     }
 }

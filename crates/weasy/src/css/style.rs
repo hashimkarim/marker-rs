@@ -440,7 +440,7 @@ pub struct Styles {
 /// Browsers' own style sheet for HTML.
 const BROWSER: &str = include_str!("../../data/html5_ua.css");
 
-fn link_types(dom: &Dom, id: Id) -> Vec<String> {
+pub fn link_types(dom: &Dom, id: Id) -> Vec<String> {
     let rel = dom.attribute(id, "rel").unwrap_or_default();
     rel.split([' ', '\t', '\n', '\x0c', '\r']).filter(|t| !t.is_empty()).map(|t| t.to_ascii_lowercase()).collect()
 }

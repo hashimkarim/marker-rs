@@ -8,11 +8,15 @@ use pictures::Pixels;
 
 use crate::css::value::Value;
 use crate::dom::{Dom, Id};
-use crate::gradient::Gradient;
+use crate::gradient::{Gradient, Layout};
+use crate::matrix::Matrix;
+use crate::pdf::canvas::{Canvas, interpolation, stitching};
+use crate::pdf::md5::md5;
+use crate::pdf::object::{Dict, Handle, stream};
 
 #[derive(Debug)]
 pub enum Image {
-    Raster(Raster),
+    Raster(Rc<Raster>),
     Gradient(Rc<Gradient>),
 }
 
@@ -37,13 +41,29 @@ impl Image {
     }
 }
 
+/// Pixels as PDF files have them.
+#[derive(Debug)]
+enum Data {
+    Jpeg {
+        file: Vec<u8>,
+        /// Whether its CMYK colours are inverted, as Adobe's are.
+        is_inverted: bool,
+    },
+    /// Rows without filters.
+    Raw {
+        colors: Vec<u8>,
+        alpha: Option<Vec<u8>>,
+    },
+}
+
 #[derive(Debug)]
 pub struct Raster {
     pub width: usize,
     pub height: usize,
-    pub pixels: Pixels,
-    /// The file, if it is a JPEG file that is used as it is.
-    pub jpeg: Option<Vec<u8>>,
+    /// What it is called in PDF files.
+    pub id: String,
+    color_space: &'static str,
+    data: Data,
 }
 
 /// The images of a document, by address.
@@ -58,8 +78,11 @@ impl Images {
         if let Some(image) = self.images.borrow().get(url) {
             return image.clone();
         }
-        let image = crate::url::fetch(url).and_then(|file| Raster::read(&file.data, orientation));
-        let image = image.map(|raster| Rc::new(Image::Raster(raster)));
+        let image = crate::url::fetch(url).and_then(|file| {
+            let id = md5(url.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect();
+            Raster::read(&file.data, orientation, id)
+        });
+        let image = image.map(|raster| Rc::new(Image::Raster(Rc::new(raster))));
         self.images.borrow_mut().insert(url.to_owned(), image.clone());
         image
     }
@@ -69,9 +92,26 @@ impl Images {
     }
 }
 
+/// Whether a JPEG file has the segment that Adobe's programs write.
+fn has_adobe_segment(data: &[u8]) -> bool {
+    let mut at = 2;
+    while let Some([0xff, marker, high, low]) = data.get(at..at + 4) {
+        match marker {
+            0xee => return true,
+            0xda => return false,
+            0xff => at += 1,
+            _ => at += 2 + usize::from(u16::from_be_bytes([*high, *low])),
+        }
+    }
+    false
+}
+
 impl Raster {
-    fn read(data: &[u8], orientation: &Value) -> Option<Raster> {
+    pub fn read(data: &[u8], orientation: &Value, id: String) -> Option<Raster> {
         let mut pixels = pictures::open(data).ok()?.pixels;
+        if let Some(converted) = pictures::transparent(data, &pixels) {
+            pixels = Pixels::Rgba(converted);
+        }
         let turn = if orientation.is("from-image") {
             pictures::exif_orientation(data).filter(|o| (2..=8).contains(o))
         } else if let [angle, flips] = orientation.items() {
@@ -93,8 +133,151 @@ impl Raster {
         if let Some(turn) = turn {
             pixels = pixels.turned(turn);
         }
-        let is_jpeg = matches!(pictures::format(data), Some("JPEG" | "MPO")) && turn.is_none();
         let (width, height) = pixels.size();
-        Some(Raster { width, height, pixels, jpeg: is_jpeg.then(|| data.to_vec()) })
+        let is_jpeg = matches!(pictures::format(data), Some("JPEG" | "MPO"));
+        let mut color_space = match &pixels {
+            Pixels::Gray(_) | Pixels::GrayAlpha(_) | Pixels::Gray16(_) => "/DeviceGray",
+            Pixels::Cmyk(_) => "/DeviceCMYK",
+            _ => "/DeviceRGB",
+        };
+        let data = if is_jpeg && turn.is_none() {
+            let is_inverted = matches!(pixels, Pixels::Cmyk(_)) && has_adobe_segment(data);
+            Data::Jpeg { file: data.to_vec(), is_inverted }
+        } else if is_jpeg && !matches!(pixels, Pixels::Cmyk(_)) && width > 0 && height > 0 {
+            color_space = "/DeviceRGB";
+            Data::Jpeg { file: imgops::encode_jpeg_quality(&pixels.to_rgb(), 75), is_inverted: false }
+        } else {
+            let flat = |image: &imgops::Image<[u8; 4]>| image.data.as_flattened().to_vec();
+            let (colors, alpha) = match &pixels {
+                Pixels::Gray(image) => (image.data.clone(), None),
+                Pixels::GrayAlpha(image) => {
+                    let part = |i: usize| image.data.iter().map(|pixel| pixel[i]).collect();
+                    (part(0), Some(part(1)))
+                }
+                Pixels::Gray16(image) => (image.data.iter().map(|v| (v >> 8) as u8).collect(), None),
+                Pixels::Rgba(image) => (
+                    image.data.iter().flat_map(|[r, g, b, _]| [*r, *g, *b]).collect(),
+                    Some(image.data.iter().map(|pixel| pixel[3]).collect()),
+                ),
+                Pixels::Cmyk(image) => {
+                    if !is_jpeg {
+                        crate::fail("cannot write mode CMYK as PNG");
+                    }
+                    (flat(image), None)
+                }
+                other => {
+                    let mode = match other {
+                        Pixels::YCbCr(_) => Some("YCbCr"),
+                        Pixels::Lab(_) => Some("LAB"),
+                        Pixels::Float(_) => Some("F"),
+                        _ => None,
+                    };
+                    if let Some(mode) = mode {
+                        crate::fail(&format!("cannot write mode {mode} as PNG"));
+                    }
+                    (other.to_rgb().data.as_flattened().to_vec(), None)
+                }
+            };
+            Data::Raw { colors, alpha }
+        };
+        Some(Raster { width, height, id, color_space, data })
+    }
+
+    /// The image as an object, and its alpha as another one.
+    pub fn x_object(&self, is_smooth: bool) -> (Handle, Option<Handle>) {
+        let dict = |color_space: &str| {
+            Dict::new([
+                ("Type", "/XObject".into()),
+                ("Subtype", "/Image".into()),
+                ("Width", self.width.into()),
+                ("Height", self.height.into()),
+                ("ColorSpace", color_space.into()),
+                ("BitsPerComponent", 8usize.into()),
+                ("Interpolate", if is_smooth { "true" } else { "false" }.into()),
+            ])
+        };
+        let mut extra = dict(self.color_space);
+        match &self.data {
+            Data::Jpeg { file, is_inverted } => {
+                if *is_inverted {
+                    extra.set("Decode", [1usize, 0, 1, 0, 1, 0, 1, 0]);
+                }
+                extra.set("Filter", "/DCTDecode");
+                let image = stream(extra, file.clone());
+                image.content.borrow_mut().iter_mut().for_each(|content| content.is_compressed = true);
+                (image, None)
+            }
+            Data::Raw { colors, alpha } => {
+                let mask = alpha.as_ref().map(|alpha| stream(dict("/DeviceGray"), alpha.clone()));
+                if let Some(mask) = &mask {
+                    extra.set("SMask", mask);
+                }
+                (stream(extra, colors.clone()), mask)
+            }
+        }
+    }
+
+    fn draw(self: &Rc<Raster>, canvas: &Canvas, width: f64, height: f64, is_smooth: bool) {
+        if self.width == 0 || self.height == 0 {
+            return;
+        }
+        let name = canvas.add_image(self, is_smooth);
+        canvas.transform(Matrix::new([width, 0.0, 0.0, -height, 0.0, height]));
+        canvas.draw_x_object(&name);
+    }
+}
+
+fn draw_gradient(gradient: &Gradient, canvas: &Canvas, width: f64, height: f64) {
+    let (scale_y, points, positions, colors) = match gradient.layout(width, height) {
+        Layout::Solid(color) => {
+            canvas.rectangle([0.0, 0.0, width, height]);
+            canvas.set_color(color, false);
+            canvas.fill(false);
+            return;
+        }
+        Layout::Shaded { scale_y, points, positions, colors } => (scale_y, points, positions, colors),
+    };
+    let alphas: Vec<f64> = colors.iter().map(|color| color.alpha).collect();
+    let mut pairs: Vec<[[f64; 3]; 2]> = colors.windows(2).map(|w| [w[0].coordinates, w[1].coordinates]).collect();
+    for (i, _) in alphas.iter().enumerate().filter(|(_, alpha)| **alpha == 0.0) {
+        // Nothing shows its colour, so it must not change the others.
+        if i > 0 {
+            pairs[i - 1][1] = pairs[i - 1][0];
+        }
+        if i < pairs.len() {
+            pairs[i][0] = pairs[i][1];
+        }
+    }
+    let functions = pairs.iter().zip(alphas.windows(2)).map(|([from, to], alphas)| {
+        let exponent = if alphas.contains(&0.0) { 1.0 } else { alphas[0] / alphas[1] };
+        interpolation([0.0, 1.0], from, to, exponent)
+    });
+    let extends = !gradient.is_repeating;
+    let function = stitching(&positions, functions.collect());
+    let shading = canvas.add_shading("RGB", &positions, &points, extends, function);
+    canvas.scale(1.0, scale_y);
+    if alphas.iter().any(|alpha| *alpha != 1.0) {
+        let mask = canvas.set_mask([0.0, 0.0, width, height], "luminosity");
+        let functions = alphas.windows(2).map(|w| interpolation([0.0, 1.0], &w[..1], &w[1..], 1.0));
+        let function = stitching(&positions, functions.collect());
+        let shading = mask.add_shading("Gray", &positions, &points, extends, function);
+        // The reference does not scale it.
+        mask.paint_shading(&shading);
+    }
+    canvas.paint_shading(&shading);
+}
+
+impl Image {
+    /// Draws the image with its corner at the origin.
+    pub fn draw(&self, canvas: &Canvas, width: f64, height: f64, is_smooth: bool) {
+        match self {
+            Image::Raster(image) => image.draw(canvas, width, height, is_smooth),
+            Image::Gradient(gradient) => draw_gradient(gradient, canvas, width, height),
+        }
+    }
+
+    /// The drawing of a glyph in a font.
+    pub fn of_glyph(_data: &[u8], _glyph: u32) -> Option<Image> {
+        None
     }
 }

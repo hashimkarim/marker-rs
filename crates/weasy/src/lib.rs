@@ -3,9 +3,12 @@
 pub mod boxes;
 pub mod css;
 pub mod dom;
+mod draw;
 pub mod gradient;
 pub mod images;
 pub mod layout;
+mod matrix;
+pub mod pdf;
 pub mod text;
 pub mod url;
 

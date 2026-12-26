@@ -18,13 +18,13 @@ pub fn color(style: &Style, property: P) -> Color {
 }
 
 /// Which border wins. Later ones win if they are greater.
-type Score = (bool, f64, usize);
+pub type Score = (bool, f64, usize);
 
 /// The scores of borders and what they look like, by row.
 type Scored = Vec<Vec<(Score, BorderLine)>>;
 
 /// The properties for the style, the width and the colour, by side.
-const PROPERTIES: [(P, P, P); 4] = [
+pub const PROPERTIES: [(P, P, P); 4] = [
     (P::BorderTopStyle, P::BorderTopWidth, P::BorderTopColor),
     (P::BorderRightStyle, P::BorderRightWidth, P::BorderRightColor),
     (P::BorderBottomStyle, P::BorderBottomWidth, P::BorderBottomColor),
@@ -164,6 +164,6 @@ pub fn collapse(table: &BoxRef, grid_width: usize, grid_height: usize) -> Border
     table.border.set(LEFT, widest_vertical(0, 0, 1) / 2.0);
     table.border.set(RIGHT, widest_vertical(width, 0, 1) / 2.0);
 
-    let lines = |grid: Scored| grid.into_iter().map(|row| row.into_iter().map(|(_, line)| line).collect()).collect();
+    let lines = |grid: Scored| grid.into_iter().map(|row| row.into_iter().map(|(score, line)| (line, score)).collect()).collect();
     BorderGrid { vertical: lines(vertical), horizontal: lines(horizontal) }
 }

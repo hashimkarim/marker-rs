@@ -477,7 +477,7 @@ pub fn table_layout(
         if !has_split_cells && !has_header {
             let borders = table.table().borders.clone();
             let line = borders.as_ref().and_then(|borders| borders.horizontal.get(skipped_rows));
-            if let Some(width) = line.and_then(|line| line.iter().map(|border| border.1).reduce(f64::max)) {
+            if let Some(width) = line.and_then(|line| line.iter().map(|(border, _)| border.1).reduce(f64::max)) {
                 table.border.set(TOP, width / 2.0);
             }
         }

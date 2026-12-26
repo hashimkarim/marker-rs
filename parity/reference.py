@@ -5,9 +5,13 @@
 Run it in the environment described by parity/requirements.lock.
 """
 import functools
+import hashlib
+import io
 import json
 import os
+import struct
 import sys
+import zlib
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict
 from multiprocessing import get_context
@@ -585,6 +589,42 @@ def layout(path):
             out["canvas"] = background(type("Canvas", (), {"background": new.canvas_background}))
         pages.append(out)
     return {"pages": pages}
+
+
+@stage
+def pdf(path):
+    """The objects of the file that a web page becomes, before compression."""
+    import pydyf
+    from PIL import Image
+
+    def pixels(item):
+        extra, data = item.extra, item.stream[0].data
+        if extra["Filter"] == "/DCTDecode":
+            return hashlib.md5(data).hexdigest()
+        kind = 2 if extra["DecodeParms"].get("Colors") == 3 else 0
+        header = struct.pack(">IIBBBBB", extra["Width"], extra["Height"], 8, kind, 0, 0, 0)
+        chunks = [(b"IHDR", header), (b"IDAT", data), (b"IEND", b"")]
+        png = b"\x89PNG\r\n\x1a\n" + b"".join(
+            struct.pack(">I", len(c)) + n + c + struct.pack(">I", zlib.crc32(n + c)) for n, c in chunks)
+        return hashlib.md5(Image.open(io.BytesIO(png)).tobytes()).hexdigest()
+
+    def describe(item):
+        if not isinstance(item, pydyf.Stream):
+            return item.data.decode("latin-1")
+        extra = item.extra
+        kept = pydyf.Dictionary({k: v for k, v in extra.items() if k not in ("Filter", "DecodeParms", "Length1")})
+        if extra.get("Subtype") == "/Image":
+            content = pixels(item)
+        elif "Length1" in extra or extra.get("Subtype") == "/OpenType":
+            content = "font"
+        else:
+            content = b"\n".join(map(pydyf._to_bytes, item.stream)).decode("latin-1").split("\n")
+        return [kept.data.decode("latin-1"), content]
+
+    page, styles = web_page(path)
+    out = []
+    page.write_pdf(stylesheets=styles, finisher=lambda _, pdf: out.extend(map(describe, pdf.objects[1:])))
+    return {"objects": out}
 
 
 # What Marker adds to pages, without the font.

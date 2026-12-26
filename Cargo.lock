@@ -2026,6 +2026,7 @@ dependencies = [
  "encoding_rs",
  "flate2",
  "html5ever",
+ "imgops",
  "libc",
  "libloading",
  "pictures",

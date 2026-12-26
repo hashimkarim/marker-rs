@@ -11,6 +11,7 @@ use weasy::css::style::{Style, Styles};
 use weasy::css::value::{Unit, Value as Css};
 use weasy::dom::{Dom, Id, Kind};
 use weasy::layout::background::Background;
+use weasy::layout::borders::Score;
 use weasy::gradient::{Direction, Line, Shape, Size};
 
 use crate::Error;
@@ -195,8 +196,8 @@ fn class_name(new: &BoxRef) -> &'static str {
     }
 }
 
-fn border_lines(grid: &[Vec<BorderLine>]) -> Value {
-    let line = |(style, width, color): &BorderLine| json!([&**style, width, paint(Paint::Color(*color))]);
+fn border_lines(grid: &[Vec<(BorderLine, Score)>]) -> Value {
+    let line = |((style, width, color), _): &(BorderLine, Score)| json!([&**style, width, paint(Paint::Color(*color))]);
     grid.iter().map(|row| row.iter().map(line).collect::<Value>()).collect()
 }
 
@@ -314,4 +315,36 @@ pub fn layout(path: &Path) -> Result<Value, Error> {
         out
     });
     Ok(json!({"pages": pages.collect::<Value>()}))
+}
+
+/// The objects of the PDF file, before compression.
+pub fn pdf(path: &Path) -> Result<Value, Error> {
+    use weasy::pdf::md5::md5;
+    use weasy::pdf::object::Object;
+    let latin = |bytes: &[u8]| bytes.iter().map(|b| char::from(*b)).collect::<String>();
+    let document = document(path)?;
+    let pages = document.layout();
+    let pdf = weasy::pdf::generate(&document, &pages);
+    if let Some(failure) = weasy::take_failure() {
+        return Err(failure.into());
+    }
+    let objects = pdf.objects.iter().skip(1).map(|object| {
+        let value = object.value.borrow();
+        let Some(content) = &*object.content.borrow() else {
+            return latin(&value.as_ref().map(Object::to_bytes).unwrap_or_default()).into();
+        };
+        let Some(Object::Dict(mut dict)) = value.clone() else { return Value::Null };
+        let is = |key: &str, text: &str| dict.0.iter().any(|(k, v)| k == key && v.to_bytes() == text.as_bytes());
+        let is_font = dict.0.iter().any(|(k, _)| k == "Length1") || is("Subtype", "/OpenType");
+        let shown: Value = if is("Subtype", "/Image") {
+            md5(&content.data).iter().map(|byte| format!("{byte:02x}")).collect::<String>().into()
+        } else if is_font {
+            "font".into()
+        } else {
+            latin(&content.data).split('\n').map(Value::from).collect()
+        };
+        dict.0.retain(|(key, _)| !["Filter", "Length1"].contains(&key.as_str()));
+        json!([latin(&Object::Dict(dict).to_bytes()), shown])
+    });
+    Ok(json!({"objects": objects.collect::<Value>()}))
 }

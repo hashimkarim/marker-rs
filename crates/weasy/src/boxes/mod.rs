@@ -17,6 +17,8 @@ use crate::css::style::{PageType, Style};
 use crate::css::value::Value;
 use crate::dom::Id;
 use crate::images::Image;
+use crate::layout::borders::Score;
+use crate::matrix::Matrix;
 use crate::text::layout::Shaped;
 
 /// The names of counters and their values, the innermost last.
@@ -213,8 +215,8 @@ pub type BorderLine = (Rc<str>, f64, crate::css::color::Color);
 /// ones, by row.
 #[derive(Debug, Clone, Default)]
 pub struct BorderGrid {
-    pub vertical: Vec<Vec<BorderLine>>,
-    pub horizontal: Vec<Vec<BorderLine>>,
+    pub vertical: Vec<Vec<(BorderLine, Score)>>,
+    pub horizontal: Vec<Vec<(BorderLine, Score)>>,
 }
 
 pub type StringSets = Rc<RefCell<Vec<(Rc<str>, String)>>>;
@@ -313,6 +315,8 @@ pub struct BoxData {
     pub mask_border_image: RefCell<Option<Rc<Image>>>,
     /// The cells that start in a column.
     pub cells: RefCell<Vec<BoxRef>>,
+    /// How `transform` moves it on its page.
+    pub transformation: Cell<Option<Matrix>>,
 }
 
 /// A box, or the place of one that is out of the flow. Such a place looks
@@ -635,6 +639,7 @@ impl BoxRef {
             border_image: RefCell::default(),
             mask_border_image: RefCell::default(),
             cells: RefCell::default(),
+            transformation: Cell::default(),
         };
         if kind == Kind::Cell {
             data.colspan = Cell::new(data.span_attribute("colspan").map_or(1, |s| s.max(1)) as usize);

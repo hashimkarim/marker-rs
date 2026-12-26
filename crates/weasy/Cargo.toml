@@ -10,6 +10,7 @@ publish.workspace = true
 encoding_rs.workspace = true
 flate2.workspace = true
 html5ever.workspace = true
+imgops.workspace = true
 libc.workspace = true
 libloading.workspace = true
 pictures.workspace = true

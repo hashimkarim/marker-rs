@@ -15,6 +15,7 @@ mod png;
 mod psd;
 mod resize;
 mod tiff;
+mod transparent;
 mod turn;
 mod webp;
 
@@ -23,6 +24,7 @@ use std::fmt;
 use imgops::{Gray, Image, Rgb};
 
 pub use kind::{IMAGE_EXTENSIONS, Kind, kind};
+pub use transparent::transparent;
 pub use turn::exif_orientation;
 
 /// Why a file gives no picture.
