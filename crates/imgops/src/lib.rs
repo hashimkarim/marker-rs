@@ -9,6 +9,7 @@ mod lanczos;
 mod morph;
 mod resize;
 mod warp;
+mod webp;
 
 pub use components::{Component, connected_components};
 pub use ink::{ink, is_blank};
@@ -17,6 +18,7 @@ pub use lanczos::resize_lanczos;
 pub use morph::{dilate, open, otsu_level};
 pub use resize::{resize_area, resize_linear, shrink_area, widen_linear_f32};
 pub use warp::{Border, Matrix, invert_affine, rotation_matrix, warp_affine};
+pub use webp::encode_webp;
 
 /// A tightly packed single-channel image.
 #[derive(Clone, Debug, PartialEq, Default)]

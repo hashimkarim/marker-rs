@@ -88,6 +88,11 @@ fn run(op: &str, args: &Value, a: &[Array]) -> f64 {
             let pixels = a[0].u8().as_chunks::<3>().0.to_vec();
             diff(&imgops::encode_jpeg(&Image::from_vec(a[0].shape[1], a[0].shape[0], pixels)), &out.u8())
         }
+        "webp" => {
+            let pixels = a[0].u8().as_chunks::<3>().0.to_vec();
+            let file = imgops::encode_webp(&Image::from_vec(a[0].shape[1], a[0].shape[0], pixels));
+            diff(&file.unwrap_or_default(), &out.u8())
+        }
         "lanczos" => {
             let pixels = a[0].u8().as_chunks::<3>().0.to_vec();
             let image = Image::from_vec(a[0].shape[1], a[0].shape[0], pixels);

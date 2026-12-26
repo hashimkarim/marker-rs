@@ -102,10 +102,19 @@ def image():
 
 @group
 def jpeg():
+    yield from files("JPEG", 3000)
+
+
+@group
+def webp():
+    yield from files("WEBP", 1000)
+
+
+def files(kind, count):
     """Files that Pillow writes: noise, gradients, drawings and flat colours."""
     import io
 
-    for i in range(3000):
+    for i in range(count):
         h, w = (int(v) for v in rng.integers(1, 40 if i % 3 else 300, 2))
         a = rng.integers(0, 256, (h, w, 3), np.uint8)
         if i % 4 == 1:
@@ -115,8 +124,8 @@ def jpeg():
         elif i % 4 == 3:
             a = np.repeat(np.repeat(a[::8, ::8], 8, 0), 8, 1)[:h, :w]
         buffer = io.BytesIO()
-        Image.fromarray(a).save(buffer, "JPEG")
-        yield "jpeg", {}, a, np.frombuffer(buffer.getvalue(), np.uint8)
+        Image.fromarray(a).save(buffer, kind)
+        yield kind.lower(), {}, a, np.frombuffer(buffer.getvalue(), np.uint8)
 
 
 @group

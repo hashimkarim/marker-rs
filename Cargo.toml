@@ -21,6 +21,7 @@ indra = { path = "crates/indra" }
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-24"] }
 base64 = "0.22"
 libc = "0.2"
+libwebp-sys = "0.14"
 png = "0.18"
 regex = "1"
 surya = { path = "crates/surya" }
