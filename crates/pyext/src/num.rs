@@ -25,11 +25,16 @@ pub fn float_repr(x: f64) -> String {
     if x == 0.0 {
         return if x.is_sign_negative() { "-0.0".into() } else { "0.0".into() };
     }
-    let sci = format!("{x:e}");
+    // As few digits as identify the number; where two such numbers are equally
+    // near, Python takes the even one, as rounding to that length does.
+    let shortest = format!("{x:e}");
+    let digits = shortest.bytes().take_while(|b| *b != b'e').filter(u8::is_ascii_digit).count();
+    let sci = format!("{x:.*e}", digits - 1);
+    let sci = if sci.parse() == Ok(x) { sci } else { shortest };
     let (mantissa, exponent) = sci.split_once('e').unwrap();
     let exponent: i32 = exponent.parse().unwrap();
     if (-4..16).contains(&exponent) {
-        let plain = format!("{x}");
+        let plain = format!("{x:.*}", (digits as i32 - 1 - exponent).max(0) as usize);
         if plain.contains('.') { plain } else { plain + ".0" }
     } else {
         let sign = if exponent < 0 { '-' } else { '+' };

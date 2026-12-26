@@ -1,0 +1,29 @@
+[package]
+name = "marker-cli"
+description = "Marker's commands: marker, marker_single, marker_server and marker_gui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+autobins = false
+
+[lib]
+name = "marker_cli"
+
+[[bin]]
+name = "marker"
+path = "src/bin/marker.rs"
+
+[[bin]]
+name = "marker_single"
+path = "src/bin/marker_single.rs"
+
+[dependencies]
+ctrlc.workspace = true
+fancy-regex.workspace = true
+imgops.workspace = true
+libc.workspace = true
+marker.workspace = true
+pyext.workspace = true
+serde_json.workspace = true
+surya.workspace = true

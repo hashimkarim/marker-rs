@@ -46,9 +46,34 @@ fn call(name: &str, args: &[Value]) -> Option<Value> {
             blocks.iter().map(|b| json!([b.label, b.bbox, b.count])).collect()
         }
         "markdown2" => json!(markdown::markdown(text(0))),
+        "repr" => pyext::float_repr(f64::from_bits(args[0].as_u64().unwrap())).into(),
+        "to_json" => json!(f64::from_bits(args[0].as_u64().unwrap())).to_string().into(),
+        "help" => {
+            let width = (args[1].as_u64().unwrap() as usize).min(80).saturating_sub(2).max(50);
+            command(text(0)).help_page(width).into()
+        }
+        "command" => {
+            use marker_cli::{click::Parsed, config};
+            let words: Vec<String> = serde_json::from_value(args[1].clone()).unwrap();
+            match command(text(0)).parse(&words) {
+                Err(e) => json!({"error": e.to_string()}),
+                Ok(Parsed::Print(_)) => "exit".into(),
+                Ok(Parsed::Run { argument, values }) => json!({
+                    "argument": argument,
+                    "config": config::config(&values).ok()?,
+                    "service": config::llm_service(&values),
+                    "values": values,
+                }),
+            }
+        }
         "loop" => surya::has_repeat_loop(text(0)).into(),
         _ => panic!("no function {name}"),
     })
+}
+
+/// The command that Click calls this.
+fn command(name: &str) -> marker_cli::click::Command {
+    if name == "convert-cli" { marker_cli::options::marker() } else { marker_cli::options::marker_single() }
 }
 
 /// Returns whether every call agreed.

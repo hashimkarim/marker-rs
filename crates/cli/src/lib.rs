@@ -1,0 +1,132 @@
+//! Marker's commands.
+
+pub mod batch;
+pub mod click;
+pub mod config;
+pub mod options;
+pub mod single;
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use marker::Result;
+
+use click::{Command, Parsed, UsageError};
+use config::{Values, is_set, text};
+
+const SKILL: &str = include_str!("SKILL.md");
+
+/// Extensions of the files that can be converted.
+pub const EXTENSIONS: [&str; 15] = [
+    ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".tiff", ".tif", ".bmp", ".pptx", ".docx", ".xlsx", ".html",
+    ".htm", ".epub",
+];
+
+/// Whether a file name has one of them.
+pub fn is_supported(name: &str) -> bool {
+    let name = name.to_lowercase();
+    EXTENSIONS.iter().any(|ext| name.len() > ext.len() && name.ends_with(ext))
+}
+
+/// Runs a command to its end and stops what it started.
+pub fn run(command: fn() -> Command, action: fn(Option<String>, Values) -> Result<()>) -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let has = |word: &str| args.iter().any(|a| a == word);
+    if has("config") && has("--help") {
+        print(&options::config_help());
+        return ExitCode::SUCCESS;
+    }
+    let command = command();
+    let result = match command.parse(&args) {
+        Ok(Parsed::Print(text)) => {
+            print(&text);
+            Ok(())
+        }
+        Ok(Parsed::Run { argument, values }) => {
+            if is_set(&values, "keep_server") {
+                // SAFETY: no other thread runs yet.
+                unsafe { std::env::set_var("SURYA_INFERENCE_KEEP_ALIVE", "1") };
+            }
+            stop_on_signal();
+            action(argument, values).map_err(|e| match e.downcast::<UsageError>() {
+                Ok(e) => command.error(e.message).into(),
+                Err(e) => e,
+            })
+        }
+        Err(e) => Err(e.into()),
+    };
+    surya::shut_down();
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) if e.is::<UsageError>() => {
+            eprintln!("{e}");
+            ExitCode::from(2)
+        }
+        Err(e) => {
+            eprintln!("Error: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Writes to standard output; a reader that has gone is no error.
+pub fn print(text: &str) {
+    use std::io::Write;
+    let mut out = std::io::stdout().lock();
+    let _ = out.write_all(text.as_bytes()).and_then(|()| out.flush());
+}
+
+/// Stops an inference server and the workers of this process if a signal ends
+/// it.
+fn stop_on_signal() {
+    let set = ctrlc::set_handler(|| {
+        batch::stop_workers();
+        surya::shut_down();
+        std::process::exit(130);
+    });
+    if let Err(e) = set {
+        marker::log::warning(&format!("Cannot handle signals: {e}"));
+    }
+}
+
+/// `--skill` and `--install_skill`; false if neither is given.
+fn skill(values: &Values) -> Result<bool> {
+    if is_set(values, "skill") {
+        print(SKILL);
+        return Ok(true);
+    }
+    let Some(dir) = text(values, "install_skill").filter(|d| !d.is_empty()) else { return Ok(false) };
+    let home = || std::env::var_os("HOME").map(PathBuf::from);
+    let dir = match dir.strip_prefix('~').filter(|rest| rest.is_empty() || rest.starts_with('/')).zip(home()) {
+        Some((rest, home)) => home.join(rest.trim_start_matches('/')),
+        None => PathBuf::from(dir),
+    };
+    std::fs::create_dir_all(&dir)?;
+    let mut dir = dir.canonicalize()?;
+    if dir.file_name() != Some("marker".as_ref()) {
+        dir.push("marker");
+        std::fs::create_dir_all(&dir)?;
+    }
+    let file = dir.join("SKILL.md");
+    std::fs::write(&file, SKILL)?;
+    print(&format!("Installed Marker skill to {}\n", file.display()));
+    Ok(true)
+}
+
+/// Seconds since `start`, at least a little.
+fn seconds(start: std::time::Instant) -> f64 {
+    start.elapsed().as_secs_f64().max(1e-6)
+}
+
+/// `os.path.abspath`
+fn absolute(path: &str) -> Result<PathBuf> {
+    let mut out = PathBuf::new();
+    for part in std::path::absolute(Path::new(path))?.components() {
+        if part == std::path::Component::ParentDir {
+            out.pop();
+        } else {
+            out.push(part);
+        }
+    }
+    Ok(out)
+}

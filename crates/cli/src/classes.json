@@ -1,0 +1,4270 @@
+[
+{
+"name": "Builder",
+"classes": [
+{
+"name": "DocumentBuilder",
+"doc": "\n    Constructs a Document given a PdfProvider, LayoutBuilder, and OcrBuilder.\n    ",
+"settings": [
+{
+"name": "lowres_image_dpi",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"DPI setting for low-resolution page images used for layout detection.",
+"Default is 96."
+]
+},
+{
+"name": "highres_image_dpi",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"DPI setting for high-resolution page images used for OCR.",
+"Default is 192."
+]
+},
+{
+"name": "disable_ocr",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Disable OCR processing.",
+"Default is False."
+]
+},
+{
+"name": "mode",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"Conversion mode ('no_ocr' | 'fast' | 'indra' | 'balanced' | 'vllm').",
+"Default is balanced."
+]
+},
+{
+"name": "highres_block_types",
+"type": "Sequence[marker.schema.BlockTypes]",
+"kind": null,
+"flag": false,
+"help": [
+"Block types whose presence on a page requires the high-res image.",
+"Default is (<BlockTypes.Table: '22'>, <BlockTypes.Form: '13'>, <BlockTypes.TableOfContents: '24'>, <BlockTypes.Equation: '14'>, <BlockTypes.ChemicalBlock: '30'>)."
+]
+}
+]
+},
+{
+"name": "LayoutBuilder",
+"doc": "\n    A builder for performing layout detection on PDF pages and merging the results into the document.\n    ",
+"settings": [
+{
+"name": "mode",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"Conversion mode: 'no_ocr', 'fast'/'indra', or 'balanced'.",
+"Default is balanced."
+]
+},
+{
+"name": "disable_ocr",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Pure text-layer path (no OCR). Uses the lightweight in-process Indra",
+"ONNX layout detector on CPU without an inference server.",
+"Default is False."
+]
+},
+{
+"name": "force_layout_block",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"Skip layout and force every page to be treated as a specific block type.",
+"Default is None."
+]
+},
+{
+"name": "force_ocr",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Set when OCR is forced for the whole document. Layout is skipped -",
+"full-page OCR rebuilds the page structure itself, and surya runs its",
+"own layout lazily for any page whose full-page output fails.",
+"Default is False."
+]
+},
+{
+"name": "ocr_full_page",
+"type": "bool",
+"kind": "bool",
+"flag": false,
+"help": [
+"Mirrors the OcrBuilder setting - layout can only be skipped when",
+"full-page OCR is in use.",
+"Default is True."
+]
+},
+{
+"name": "use_pdftext_reading_order",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Mirrors the LineBuilder setting. When False (default), pdftext pages",
+"retain the OrderNet (order.onnx) reading order.",
+"Default is False."
+]
+},
+{
+"name": "disable_tqdm",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Disable tqdm progress bars.",
+"Default is False."
+]
+},
+{
+"name": "extract_images",
+"type": "bool",
+"kind": "bool",
+"flag": false,
+"help": [
+"Extract images from the document.",
+"Default is True."
+]
+},
+{
+"name": "expand_block_types",
+"type": "List[marker.schema.BlockTypes]",
+"kind": null,
+"flag": false,
+"help": [
+"Block types whose bounds should be expanded to accomodate missing regions",
+"Default is [<BlockTypes.Picture: '20'>, <BlockTypes.Figure: '11'>, <BlockTypes.ComplexRegion: '26'>, <BlockTypes.Diagram: '31'>]."
+]
+},
+{
+"name": "max_expand_frac",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The maximum fraction to expand the layout box bounds by",
+"Default is 0.05."
+]
+}
+]
+},
+{
+"name": "LineBuilder",
+"doc": "\n    Decides per page whether the provider (embedded) text is good, or the page\n    needs OCR. Merges provider lines into the document for good pages; OCR'd\n    pages are filled in by the OcrBuilder at the layout-block level.\n    ",
+"settings": [
+{
+"name": "ocr_error_batch_size",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The batch size to use for the ocr error detection model.",
+"Default is None, which will use the default batch size for the model."
+]
+},
+{
+"name": "layout_coverage_min_lines",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The minimum number of PdfProvider lines that must be covered by the layout model",
+"to consider the lines from the PdfProvider valid.",
+"Default is 1."
+]
+},
+{
+"name": "layout_coverage_threshold",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The minimum coverage ratio required for the layout model to consider",
+"the lines from the PdfProvider valid.",
+"Default is 0.25."
+]
+},
+{
+"name": "provider_line_provider_line_min_overlap_pct",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The overlap fraction above which two provider lines are considered",
+"duplicates of each other (used to detect duplicated OCR text layers).",
+"Default is 0.1."
+]
+},
+{
+"name": "overlap_line_fraction_threshold",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"Fraction of lines that must overlap several others before a page's",
+"embedded text is considered garbled (e.g. a duplicate OCR text layer).",
+"A few overlapping lines from inline math or figure labels are expected",
+"on clean digital PDFs and should not trigger OCR.",
+"Default is 0.5."
+]
+},
+{
+"name": "excluded_for_coverage",
+"type": "Tuple[marker.schema.BlockTypes]",
+"kind": null,
+"flag": false,
+"help": [
+"A list of block types to exclude from the layout coverage check.",
+"Default is (<BlockTypes.Figure: '11'>, <BlockTypes.Picture: '20'>, <BlockTypes.Diagram: '31'>, <BlockTypes.Table: '22'>, <BlockTypes.FigureGroup: '4'>, <BlockTypes.TableGroup: '5'>, <BlockTypes.PictureGroup: '7'>)."
+]
+},
+{
+"name": "disable_tqdm",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Disable tqdm progress bars.",
+"Default is False."
+]
+},
+{
+"name": "disable_ocr",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Disable OCR for the document. This will only use the lines from the provider.",
+"Default is False."
+]
+},
+{
+"name": "keep_chars",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Keep individual characters. Only affects pdftext pages - OCR'd pages",
+"carry block-level HTML with no character data.",
+"Default is False."
+]
+},
+{
+"name": "use_pdftext_reading_order",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Order layout blocks on pdftext pages by the PDF's character reading",
+"order. Off by default since OrderNet (order.onnx) already orders blocks",
+"accurately across multi-column and out-of-order PDF streams.",
+"Default is False."
+]
+},
+{
+"name": "mode",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"Conversion mode. 'balanced' promotes any page with flagged blocks to",
+"full-page OCR; 'fast' repairs flagged blocks individually.",
+"Default is balanced."
+]
+},
+{
+"name": "block_ocr_promote_fraction",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"In fast mode: if more than this fraction of a (mostly-good) page's",
+"text blocks have bad or missing embedded text, OCR the whole page",
+"instead of the individual blocks.",
+"Default is 0.5."
+]
+},
+{
+"name": "min_ocr_block_area_fraction",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"Minimum area (as a fraction of the page) for an empty layout block to",
+"be re-OCR'd. Filters out tiny layout fragments where pdftext assigned",
+"the text to a neighboring block.",
+"Default is 0.01."
+]
+},
+{
+"name": "empty_block_contained_threshold",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"If an empty layout block is contained in a text-bearing sibling by at",
+"least this fraction of its own area, skip re-OCR - the region's text is",
+"already captured, so OCRing it would duplicate content. Guards against",
+"overlapping layout boxes (e.g. line-numbered transcript pages).",
+"Default is 0.75."
+]
+},
+{
+"name": "min_garbled_text_chars",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"Minimum block text length before trusting the ocr error model's",
+"garbled verdict. Short labels can't be judged reliably.",
+"Default is 50."
+]
+},
+{
+"name": "block_garbled_check_min_page_score",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"Only run the (expensive) per-block garbled-text recheck on pages whose",
+"page-level ocr-error P(bad) is at least this. Confidently-clean pages",
+"below it skip it - the page-level model already cleared the whole page.",
+"Default is 0.05."
+]
+},
+{
+"name": "block_ocr_skip_types",
+"type": "Tuple[marker.schema.BlockTypes, ...]",
+"kind": null,
+"flag": false,
+"help": [
+"Default is (<BlockTypes.Picture: '20'>, <BlockTypes.Figure: '11'>, <BlockTypes.Diagram: '31'>, <BlockTypes.Table: '22'>, <BlockTypes.Form: '13'>, <BlockTypes.TableOfContents: '24'>, <BlockTypes.Equation: '14'>, <BlockTypes.ChemicalBlock: '30'>, <BlockTypes.PageHeader: '19'>, <BlockTypes.PageFooter: '18'>)."
+]
+}
+]
+},
+{
+"name": "OcrBuilder",
+"doc": "\n    OCRs pages whose embedded text was unusable. Each page is recognized in a\n    single full-page VLM call (the most accurate path - tight block crops\n    lose context the model needs), and the page structure is rebuilt from the\n    returned blocks with their HTML set directly. Pages where full-page OCR\n    fails are automatically retried block-by-block against the existing\n    layout blocks.\n    ",
+"settings": [
+{
+"name": "disable_tqdm",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Disable tqdm progress bars.",
+"Default is False."
+]
+},
+{
+"name": "ocr_full_page",
+"type": "bool",
+"kind": "bool",
+"flag": false,
+"help": [
+"Use a single full-page OCR request per page (more accurate, and",
+"faster on CPU) and rebuild the page structure from the result. When",
+"False, each existing layout block is OCR'd individually instead.",
+"Applies to both modes; fast mode still skips OCR on clean pages.",
+"Default is True."
+]
+},
+{
+"name": "skip_ocr_blocks",
+"type": "List[marker.schema.BlockTypes]",
+"kind": null,
+"flag": false,
+"help": [
+"Blocktypes which should not be OCRed by this builder.",
+"Default is [<BlockTypes.Figure: '11'>, <BlockTypes.Picture: '20'>, <BlockTypes.Diagram: '31'>, <BlockTypes.Table: '22'>, <BlockTypes.Form: '13'>, <BlockTypes.TableOfContents: '24'>]."
+]
+},
+{
+"name": "default_token_budget",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"Token budget for OCRing a block when the layout model did not provide an estimate.",
+"Default is 8192."
+]
+},
+{
+"name": "mode",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"Conversion mode ('no_ocr' | 'fast' | 'indra' | 'balanced' | 'vllm').",
+"Default is balanced."
+]
+},
+{
+"name": "ocr_backend",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"OCR backend: 'auto' (Indra ONNX in fast mode, Surya VLM in balanced mode), 'indra', or 'surya'.",
+"Default is auto."
+]
+}
+]
+},
+{
+"name": "StructureBuilder",
+"doc": "\n    A builder for grouping blocks together based on their structure.\n    ",
+"settings": [
+{
+"name": "gap_threshold",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The minimum gap between blocks to consider them part of the same group.",
+"Default is 0.05."
+]
+}
+]
+}
+]
+},
+{
+"name": "Processor",
+"classes": [
+{
+"name": "BlankPageProcessor",
+"doc": "\n    A processor to filter out blank pages detected as a single layout block\n    ",
+"settings": [
+{
+"name": "block_types",
+"type": "Optional[typing.Tuple[marker.schema.BlockTypes]]",
+"kind": null,
+"flag": false,
+"help": [
+"Default is None."
+]
+},
+{
+"name": "full_page_block_intersection_threshold",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"Threshold to detect blank pages at",
+"Default is 0.8."
+]
+},
+{
+"name": "filter_blank_pages",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Remove blank pages detected as images.",
+"Default is False."
+]
+}
+]
+},
+{
+"name": "BlockRelabelProcessor",
+"doc": "\n    A processor to heuristically relabel blocks based on a confidence threshold.\n\n    Each rule in the relabel string maps an original block label to a new one\n    if the confidence exceeds a given threshold.\n    ",
+"settings": [
+{
+"name": "block_types",
+"type": "Optional[typing.Tuple[marker.schema.BlockTypes]]",
+"kind": null,
+"flag": false,
+"help": [
+"Default is None."
+]
+},
+{
+"name": "block_relabel_str",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"Comma-separated relabeling rules in the format '<original_label>:<new_label>:<confidence_threshold>'.",
+"Each rule defines how blocks of a certain type should be relabeled when the confidence exceeds the threshold.",
+"Example: 'Table:Picture:0.85,Form:Picture:0.9'",
+"Default is ."
+]
+}
+]
+},
+{
+"name": "BlockquoteProcessor",
+"doc": "\n    A processor for tagging blockquotes.\n    ",
+"settings": [
+{
+"name": "block_types",
+"type": "Tuple[marker.schema.BlockTypes]",
+"kind": null,
+"flag": false,
+"help": [
+"The block types to process.",
+"Default is (<BlockTypes.Text: '23'>, <BlockTypes.TextInlineMath: '16'>)."
+]
+},
+{
+"name": "min_x_indent",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The minimum horizontal indentation required to consider a block as part of a blockquote.",
+"Expressed as a percentage of the block width.",
+"Default is 0.1."
+]
+},
+{
+"name": "x_start_tolerance",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The maximum allowable difference between the starting x-coordinates of consecutive blocks to consider them aligned.",
+"Expressed as a percentage of the block width.",
+"Default is 0.01."
+]
+},
+{
+"name": "x_end_tolerance",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The maximum allowable difference between the ending x-coordinates of consecutive blocks to consider them aligned.",
+"Expressed as a percentage of the block width.",
+"Default is 0.01."
+]
+}
+]
+},
+{
+"name": "CodeProcessor",
+"doc": "\n    A processor for formatting code blocks.\n    ",
+"settings": [
+{
+"name": "block_types",
+"type": "Optional[typing.Tuple[marker.schema.BlockTypes]]",
+"kind": null,
+"flag": false,
+"help": [
+"Default is (<BlockTypes.Code: '10'>,)."
+]
+}
+]
+},
+{
+"name": "DebugProcessor",
+"doc": "\n    A processor for debugging the document.\n    ",
+"settings": [
+{
+"name": "block_types",
+"type": "tuple",
+"kind": null,
+"flag": false,
+"help": [
+"The block types to process.",
+"Default is an empty tuple."
+]
+},
+{
+"name": "debug_data_folder",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"The folder to dump debug data to.",
+"Default is debug_data."
+]
+},
+{
+"name": "debug_layout_images",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to dump layout debug images.",
+"Default is False."
+]
+},
+{
+"name": "debug_pdf_images",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to dump PDF debug images.",
+"Default is False."
+]
+},
+{
+"name": "debug_json",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to dump block debug data.",
+"Default is False."
+]
+}
+]
+},
+{
+"name": "DocumentTOCProcessor",
+"doc": "\n    A processor for generating a table of contents for the document.\n    ",
+"settings": [
+{
+"name": "block_types",
+"type": "Optional[typing.Tuple[marker.schema.BlockTypes]]",
+"kind": null,
+"flag": false,
+"help": [
+"Default is (<BlockTypes.SectionHeader: '21'>,)."
+]
+}
+]
+},
+{
+"name": "EquationProcessor",
+"doc": "\n    A processor for recognizing equations (and other always-OCR blocks) on\n    pages that kept their embedded pdftext text. OCR'd pages already have\n    equation html from the OcrBuilder.\n    ",
+"settings": [
+{
+"name": "block_types",
+"type": "Tuple[marker.schema.BlockTypes]",
+"kind": null,
+"flag": false,
+"help": [
+"The block types to process.",
+"Default is (<BlockTypes.Equation: '14'>, <BlockTypes.ChemicalBlock: '30'>)."
+]
+},
+{
+"name": "equation_token_budget",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"Token budget for recognizing a single equation block.",
+"Default is 8192."
+]
+},
+{
+"name": "disable_tqdm",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to disable the tqdm progress bar.",
+"Default is False."
+]
+},
+{
+"name": "disable_ocr",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Disable OCR entirely - no VLM calls at all, including equations.",
+"Default is False."
+]
+},
+{
+"name": "ocr_equations",
+"type": "bool",
+"kind": "bool",
+"flag": false,
+"help": [
+"OCR equation blocks (block-mode). On in both modes: pdftext cannot",
+"represent math, so equations have no text-layer substitute. Set False",
+"to skip; disable_ocr also disables this.",
+"Default is True."
+]
+},
+{
+"name": "mode",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"Conversion mode ('balanced' | 'fast' | 'indra').",
+"Default is balanced."
+]
+},
+{
+"name": "ocr_backend",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"OCR backend: 'auto' (Indra ONNX in fast mode, Surya VLM in balanced mode), 'indra', or 'surya'.",
+"Default is auto."
+]
+},
+{
+"name": "ocr_inline_math",
+"type": "bool",
+"kind": "bool",
+"flag": false,
+"help": [
+"OCR text blocks that appear to contain inline math (pdftext extracts",
+"inline math as garbled glyphs). None = auto (on for balanced only).",
+"Default is None."
+]
+},
+{
+"name": "inline_math_block_types",
+"type": "Tuple[marker.schema.BlockTypes]",
+"kind": null,
+"flag": false,
+"help": [
+"Text-like block types eligible for inline-math OCR.",
+"Default is (<BlockTypes.Text: '23'>, <BlockTypes.TextInlineMath: '16'>, <BlockTypes.Caption: '9'>, <BlockTypes.Footnote: '12'>, <BlockTypes.ListItem: '17'>)."
+]
+},
+{
+"name": "inline_math_min_unicode_frac",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"Fraction of a block's chars in math unicode ranges to flag inline math.",
+"Default is 0.02."
+]
+},
+{
+"name": "inline_math_doc_ratio",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"If more than this fraction of text blocks are flagged, OCR ALL text",
+"blocks (math-heavy docs scatter inline math everywhere).",
+"Default is 0.3."
+]
+}
+]
+},
+{
+"name": "FootnoteProcessor",
+"doc": "\n    A processor for pushing footnotes to the bottom, and relabeling mislabeled text blocks.\n    ",
+"settings": [
+{
+"name": "block_types",
+"type": "Optional[typing.Tuple[marker.schema.BlockTypes]]",
+"kind": null,
+"flag": false,
+"help": [
+"Default is (<BlockTypes.Footnote: '12'>,)."
+]
+}
+]
+},
+{
+"name": "IgnoreTextProcessor",
+"doc": "\n    A processor for identifying and ignoring common text blocks in a document. \n    These blocks often represent repetitive or non-essential elements, such as headers, footers, or page numbers.\n    ",
+"settings": [
+{
+"name": "block_types",
+"type": "Optional[typing.Tuple[marker.schema.BlockTypes]]",
+"kind": null,
+"flag": false,
+"help": [
+"Default is (<BlockTypes.Text: '23'>, <BlockTypes.SectionHeader: '21'>, <BlockTypes.TextInlineMath: '16'>)."
+]
+},
+{
+"name": "common_element_threshold",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The minimum ratio of pages a text block must appear on to be considered a common element.",
+"Blocks that meet or exceed this threshold are marked as common elements.",
+"Default is 0.2."
+]
+},
+{
+"name": "common_element_min_blocks",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The minimum number of occurrences of a text block within a document to consider it a common element.",
+"This ensures that rare blocks are not mistakenly flagged.",
+"Default is 3."
+]
+},
+{
+"name": "max_streak",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The maximum number of consecutive occurrences of a text block allowed before it is classified as a common element.",
+"Helps to identify patterns like repeated headers or footers.",
+"Default is 3."
+]
+},
+{
+"name": "text_match_threshold",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The minimum fuzzy match score (0-100) required to classify a text block as similar to a common element.",
+"Higher values enforce stricter matching.",
+"Default is 90."
+]
+}
+]
+},
+{
+"name": "LineMergeProcessor",
+"doc": "\n    A processor for merging inline math lines.\n    ",
+"settings": [
+{
+"name": "block_types",
+"type": "Optional[typing.Tuple[marker.schema.BlockTypes]]",
+"kind": null,
+"flag": false,
+"help": [
+"Default is (<BlockTypes.Text: '23'>, <BlockTypes.TextInlineMath: '16'>, <BlockTypes.Caption: '9'>, <BlockTypes.Footnote: '12'>, <BlockTypes.SectionHeader: '21'>)."
+]
+},
+{
+"name": "min_merge_pct",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The minimum percentage of intersection area to consider merging.",
+"Default is 0.015."
+]
+},
+{
+"name": "block_expand_threshold",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The percentage of the block width to expand the bounding box.",
+"Default is 0.05."
+]
+},
+{
+"name": "intersection_pct_threshold",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The total amount of intersection area concentrated in the max intersection block.",
+"Default is 0.5."
+]
+},
+{
+"name": "vertical_overlap_pct_threshold",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The minimum percentage of vertical overlap to consider merging.",
+"Default is 0.8."
+]
+},
+{
+"name": "use_llm",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to use LLMs to improve accuracy.",
+"Default is False."
+]
+}
+]
+},
+{
+"name": "LineNumbersProcessor",
+"doc": "\n    A processor for ignoring line numbers.\n    ",
+"settings": [
+{
+"name": "block_types",
+"type": "Optional[typing.Tuple[marker.schema.BlockTypes]]",
+"kind": null,
+"flag": false,
+"help": [
+"Default is (<BlockTypes.Text: '23'>, <BlockTypes.TextInlineMath: '16'>)."
+]
+},
+{
+"name": "strip_numbers_threshold",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The fraction of lines or tokens in a block that must be numeric to consider them as line numbers.",
+"Default is 0.6."
+]
+},
+{
+"name": "min_lines_in_block",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The minimum number of lines required in a block for it to be considered during processing.",
+"Ensures that small blocks are ignored as they are unlikely to contain meaningful line numbers.",
+"Default is 4."
+]
+},
+{
+"name": "min_line_length",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The minimum length of a line (in characters) to consider it significant when checking for",
+"numeric prefixes or suffixes. Prevents false positives for short lines.",
+"Default is 10."
+]
+},
+{
+"name": "min_line_number_span_ratio",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The minimum ratio of detected line number spans to total lines required to treat them as line numbers.",
+"Default is 0.6."
+]
+}
+]
+},
+{
+"name": "ListProcessor",
+"doc": "\n    A processor for merging lists across pages and columns\n    ",
+"settings": [
+{
+"name": "block_types",
+"type": "Optional[typing.Tuple[marker.schema.BlockTypes]]",
+"kind": null,
+"flag": false,
+"help": [
+"Default is (<BlockTypes.ListGroup: '6'>,)."
+]
+},
+{
+"name": "ignored_block_types",
+"type": "Tuple[marker.schema.BlockTypes]",
+"kind": null,
+"flag": false,
+"help": [
+"The list of block types to ignore when merging lists.",
+"Default is (<BlockTypes.PageHeader: '19'>, <BlockTypes.PageFooter: '18'>)."
+]
+},
+{
+"name": "min_x_indent",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The minimum horizontal indentation required to consider a block as a nested list item.",
+"This is expressed as a percentage of the page width and is used to determine hierarchical relationships within a list.",
+"Default is 0.01."
+]
+}
+]
+},
+{
+"name": "LLMComplexRegionProcessor",
+"doc": "",
+"settings": [
+{
+"name": "block_types",
+"type": "Optional[typing.Tuple[marker.schema.BlockTypes]]",
+"kind": null,
+"flag": false,
+"help": [
+"Default is (<BlockTypes.ComplexRegion: '26'>,)."
+]
+},
+{
+"name": "max_concurrency",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The maximum number of concurrent requests to make to the Gemini model.",
+"Default is 3."
+]
+},
+{
+"name": "image_expansion_ratio",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The ratio to expand the image by when cropping.",
+"Default is 0.01."
+]
+},
+{
+"name": "use_llm",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to use the LLM model.",
+"Default is False."
+]
+},
+{
+"name": "disable_tqdm",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to disable the tqdm progress bar.",
+"Default is False."
+]
+}
+]
+},
+{
+"name": "LLMEquationProcessor",
+"doc": "",
+"settings": [
+{
+"name": "block_types",
+"type": "Optional[typing.Tuple[marker.schema.BlockTypes]]",
+"kind": null,
+"flag": false,
+"help": [
+"Default is (<BlockTypes.Equation: '14'>,)."
+]
+},
+{
+"name": "max_concurrency",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The maximum number of concurrent requests to make to the Gemini model.",
+"Default is 3."
+]
+},
+{
+"name": "image_expansion_ratio",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The ratio to expand the image by when cropping.",
+"Default is 0.05."
+]
+},
+{
+"name": "use_llm",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to use the LLM model.",
+"Default is False."
+]
+},
+{
+"name": "disable_tqdm",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to disable the tqdm progress bar.",
+"Default is False."
+]
+},
+{
+"name": "min_equation_height",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The minimum ratio between equation height and page height to consider for processing.",
+"Default is 0.06."
+]
+},
+{
+"name": "redo_inline_math",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to redo inline math blocks.",
+"Requires use_llm. Balanced mode already OCRs inline math natively",
+"(see EquationProcessor.ocr_inline_math).",
+"Default is False."
+]
+},
+{
+"name": "equation_latex_prompt",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"The prompt to use for generating LaTeX from equations.",
+"Default is a string containing the Gemini prompt."
+]
+}
+]
+},
+{
+"name": "LLMFormProcessor",
+"doc": "",
+"settings": [
+{
+"name": "block_types",
+"type": "Optional[typing.Tuple[marker.schema.BlockTypes]]",
+"kind": null,
+"flag": false,
+"help": [
+"Default is (<BlockTypes.Form: '13'>,)."
+]
+},
+{
+"name": "max_concurrency",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The maximum number of concurrent requests to make to the Gemini model.",
+"Default is 3."
+]
+},
+{
+"name": "image_expansion_ratio",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The ratio to expand the image by when cropping.",
+"Default is 0.01."
+]
+},
+{
+"name": "use_llm",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to use the LLM model.",
+"Default is False."
+]
+},
+{
+"name": "disable_tqdm",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to disable the tqdm progress bar.",
+"Default is False."
+]
+}
+]
+},
+{
+"name": "LLMHandwritingProcessor",
+"doc": "",
+"settings": [
+{
+"name": "block_types",
+"type": "Optional[typing.Tuple[marker.schema.BlockTypes]]",
+"kind": null,
+"flag": false,
+"help": [
+"Default is (<BlockTypes.Handwriting: '15'>, <BlockTypes.Text: '23'>)."
+]
+},
+{
+"name": "max_concurrency",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The maximum number of concurrent requests to make to the Gemini model.",
+"Default is 3."
+]
+},
+{
+"name": "image_expansion_ratio",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The ratio to expand the image by when cropping.",
+"Default is 0.01."
+]
+},
+{
+"name": "use_llm",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to use the LLM model.",
+"Default is False."
+]
+},
+{
+"name": "disable_tqdm",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to disable the tqdm progress bar.",
+"Default is False."
+]
+},
+{
+"name": "handwriting_generation_prompt",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"The prompt to use for OCRing handwriting.",
+"Default is a string containing the Gemini prompt."
+]
+}
+]
+},
+{
+"name": "LLMImageDescriptionProcessor",
+"doc": "",
+"settings": [
+{
+"name": "block_types",
+"type": "Optional[typing.Tuple[marker.schema.BlockTypes]]",
+"kind": null,
+"flag": false,
+"help": [
+"Default is (<BlockTypes.Picture: '20'>, <BlockTypes.Figure: '11'>, <BlockTypes.Diagram: '31'>)."
+]
+},
+{
+"name": "max_concurrency",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The maximum number of concurrent requests to make to the Gemini model.",
+"Default is 3."
+]
+},
+{
+"name": "image_expansion_ratio",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The ratio to expand the image by when cropping.",
+"Default is 0.01."
+]
+},
+{
+"name": "use_llm",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to use the LLM model.",
+"Default is False."
+]
+},
+{
+"name": "disable_tqdm",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to disable the tqdm progress bar.",
+"Default is False."
+]
+},
+{
+"name": "extract_images",
+"type": "bool",
+"kind": "bool",
+"flag": false,
+"help": [
+"Extract images from the document.",
+"Default is True."
+]
+},
+{
+"name": "image_description_prompt",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"The prompt to use for generating image descriptions.",
+"Default is a string containing the Gemini prompt."
+]
+}
+]
+},
+{
+"name": "LLMMathBlockProcessor",
+"doc": "",
+"settings": [
+{
+"name": "block_types",
+"type": "Optional[typing.Tuple[marker.schema.BlockTypes]]",
+"kind": null,
+"flag": false,
+"help": [
+"Default is (<BlockTypes.TextInlineMath: '16'>,)."
+]
+},
+{
+"name": "max_concurrency",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The maximum number of concurrent requests to make to the Gemini model.",
+"Default is 3."
+]
+},
+{
+"name": "image_expansion_ratio",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The ratio to expand the image by when cropping.",
+"Default is 0.01."
+]
+},
+{
+"name": "use_llm",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to use the LLM model.",
+"Default is False."
+]
+},
+{
+"name": "disable_tqdm",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to disable the tqdm progress bar.",
+"Default is False."
+]
+},
+{
+"name": "redo_inline_math",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"If True, the inline math will be re-done, otherwise it will be left as is.",
+"Requires use_llm. Balanced mode already OCRs inline math natively",
+"(see EquationProcessor.ocr_inline_math); this is mainly useful with",
+"fast mode or a different LLM.",
+"Default is False."
+]
+},
+{
+"name": "inlinemath_min_ratio",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"If more than this ratio of blocks are inlinemath blocks, assume everything has math.",
+"Default is 0.4."
+]
+}
+]
+},
+{
+"name": "LLMSimpleBlockMetaProcessor",
+"doc": "\n    A wrapper for simple LLM processors, so they can all run in parallel.\n    ",
+"settings": [
+{
+"name": "block_types",
+"type": "Optional[typing.Tuple[marker.schema.BlockTypes]]",
+"kind": null,
+"flag": false,
+"help": [
+"Default is None."
+]
+},
+{
+"name": "max_concurrency",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The maximum number of concurrent requests to make to the Gemini model.",
+"Default is 3."
+]
+},
+{
+"name": "image_expansion_ratio",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The ratio to expand the image by when cropping.",
+"Default is 0.01."
+]
+},
+{
+"name": "use_llm",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to use the LLM model.",
+"Default is False."
+]
+},
+{
+"name": "disable_tqdm",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to disable the tqdm progress bar.",
+"Default is False."
+]
+}
+]
+},
+{
+"name": "LLMPageCorrectionProcessor",
+"doc": "",
+"settings": [
+{
+"name": "block_types",
+"type": "Optional[typing.Tuple[marker.schema.BlockTypes]]",
+"kind": null,
+"flag": false,
+"help": [
+"Default is None."
+]
+},
+{
+"name": "max_concurrency",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The maximum number of concurrent requests to make to the Gemini model.",
+"Default is 3."
+]
+},
+{
+"name": "image_expansion_ratio",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The ratio to expand the image by when cropping.",
+"Default is 0.01."
+]
+},
+{
+"name": "use_llm",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to use the LLM model.",
+"Default is False."
+]
+},
+{
+"name": "disable_tqdm",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to disable the tqdm progress bar.",
+"Default is False."
+]
+},
+{
+"name": "block_correction_prompt",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"The user prompt to guide the block correction process.",
+"Default is None."
+]
+}
+]
+},
+{
+"name": "LLMSectionHeaderProcessor",
+"doc": "",
+"settings": [
+{
+"name": "block_types",
+"type": "Optional[typing.Tuple[marker.schema.BlockTypes]]",
+"kind": null,
+"flag": false,
+"help": [
+"Default is None."
+]
+},
+{
+"name": "max_concurrency",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The maximum number of concurrent requests to make to the Gemini model.",
+"Default is 3."
+]
+},
+{
+"name": "image_expansion_ratio",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The ratio to expand the image by when cropping.",
+"Default is 0.01."
+]
+},
+{
+"name": "use_llm",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to use the LLM model.",
+"Default is False."
+]
+},
+{
+"name": "disable_tqdm",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to disable the tqdm progress bar.",
+"Default is False."
+]
+}
+]
+},
+{
+"name": "LLMTableProcessor",
+"doc": "",
+"settings": [
+{
+"name": "block_types",
+"type": "Tuple[marker.schema.BlockTypes]",
+"kind": null,
+"flag": false,
+"help": [
+"The block types to process.",
+"Default is (<BlockTypes.Table: '22'>, <BlockTypes.TableOfContents: '24'>)."
+]
+},
+{
+"name": "max_concurrency",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The maximum number of concurrent requests to make to the Gemini model.",
+"Default is 3."
+]
+},
+{
+"name": "image_expansion_ratio",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The ratio to expand the image by when cropping.",
+"Default is 0.01."
+]
+},
+{
+"name": "use_llm",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to use the LLM model.",
+"Default is False."
+]
+},
+{
+"name": "disable_tqdm",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to disable the tqdm progress bar.",
+"Default is False."
+]
+},
+{
+"name": "max_rows_per_batch",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"If the table has more rows than this, chunk the table. (LLMs can be inaccurate with a lot of rows)",
+"Default is 60."
+]
+},
+{
+"name": "max_table_rows",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The maximum number of rows in a table to process with the LLM processor.  Beyond this will be skipped.",
+"Default is 175."
+]
+},
+{
+"name": "rotation_max_wh_ratio",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The maximum width/height ratio for table cells for a table to be considered rotated.",
+"Default is 0.6."
+]
+},
+{
+"name": "max_table_iterations",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The maximum number of iterations to attempt rewriting a table.",
+"Default is 2."
+]
+},
+{
+"name": "table_rewriting_prompt",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"The prompt to use for rewriting text.",
+"Default is a string containing the Gemini rewriting prompt."
+]
+}
+]
+},
+{
+"name": "LLMTableMergeProcessor",
+"doc": "",
+"settings": [
+{
+"name": "block_types",
+"type": "Tuple[marker.schema.BlockTypes]",
+"kind": null,
+"flag": false,
+"help": [
+"The block types to process.",
+"Default is (<BlockTypes.Table: '22'>, <BlockTypes.TableOfContents: '24'>)."
+]
+},
+{
+"name": "max_concurrency",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The maximum number of concurrent requests to make to the Gemini model.",
+"Default is 3."
+]
+},
+{
+"name": "image_expansion_ratio",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The ratio to expand the image by when cropping.",
+"Default is 0.01."
+]
+},
+{
+"name": "use_llm",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to use the LLM model.",
+"Default is False."
+]
+},
+{
+"name": "disable_tqdm",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to disable the tqdm progress bar.",
+"Default is False."
+]
+},
+{
+"name": "table_height_threshold",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The minimum height ratio relative to the page for the first table in a pair to be considered for merging.",
+"Default is 0.6."
+]
+},
+{
+"name": "vertical_table_height_threshold",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The height tolerance for 2 adjacent tables to be merged into one.",
+"Default is 0.25."
+]
+},
+{
+"name": "vertical_table_distance_threshold",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The maximum distance between table edges for adjacency.",
+"Default is 20."
+]
+},
+{
+"name": "horizontal_table_width_threshold",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The width tolerance for 2 adjacent tables to be merged into one.",
+"Default is 0.25."
+]
+},
+{
+"name": "horizontal_table_distance_threshold",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The maximum distance between table edges for adjacency.",
+"Default is 10."
+]
+},
+{
+"name": "column_gap_threshold",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The maximum gap between columns to merge tables",
+"Default is 50."
+]
+},
+{
+"name": "no_merge_tables_across_pages",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to disable merging tables across pages and keep page delimiters.",
+"Default is False."
+]
+},
+{
+"name": "table_merge_prompt",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"The prompt to use for rewriting text.",
+"Default is a string containing the Gemini rewriting prompt."
+]
+}
+]
+},
+{
+"name": "MarginaliaProcessor",
+"doc": "Relabel running headers/footers the layout model missed.\n\n    A block is marginalia only when ALL of these hold - each guard exists to\n    protect a real-content case:\n      - it sits entirely inside the top/bottom margin zone (body text is out)\n      - it is the extremal text block on the page (nothing above a header /\n        below a footer - protects edge-adjacent body paragraphs)\n      - it is running-head sized (small type; protects title pages, where\n        titles are near the top but large)\n      - it is short (a line or two; protects tall edge columns)\n    ",
+"settings": [
+{
+"name": "block_types",
+"type": "Optional[typing.Tuple[marker.schema.BlockTypes]]",
+"kind": null,
+"flag": false,
+"help": [
+"Default is (<BlockTypes.Text: '23'>, <BlockTypes.SectionHeader: '21'>, <BlockTypes.Caption: '9'>)."
+]
+},
+{
+"name": "header_zone",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"Top fraction of the page that can hold a running header.",
+"Default is 0.08."
+]
+},
+{
+"name": "footer_zone",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"Bottom fraction of the page that can hold a running footer.",
+"Default is 0.13."
+]
+},
+{
+"name": "max_height_frac",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"Maximum block height (fraction of page height) - running heads are",
+"one or two small lines.",
+"Default is 0.035."
+]
+},
+{
+"name": "max_chars",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"Maximum text length for a marginalia block.",
+"Default is 150."
+]
+},
+{
+"name": "keep_pageheader_in_output",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Keep page headers in the final output.",
+"Default is False."
+]
+},
+{
+"name": "keep_pagefooter_in_output",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Keep page footers in the final output.",
+"Default is False."
+]
+}
+]
+},
+{
+"name": "PageHeaderProcessor",
+"doc": "\n    A processor for moving PageHeaders to the top\n    ",
+"settings": [
+{
+"name": "block_types",
+"type": "Optional[typing.Tuple[marker.schema.BlockTypes]]",
+"kind": null,
+"flag": false,
+"help": [
+"Default is (<BlockTypes.PageHeader: '19'>,)."
+]
+}
+]
+},
+{
+"name": "ReferenceProcessor",
+"doc": "\n    A processor for adding references to the document.\n    ",
+"settings": [
+{
+"name": "block_types",
+"type": "Optional[typing.Tuple[marker.schema.BlockTypes]]",
+"kind": null,
+"flag": false,
+"help": [
+"Default is None."
+]
+}
+]
+},
+{
+"name": "SectionHeaderProcessor",
+"doc": "\n    A processor for recognizing section headers in the document.\n    ",
+"settings": [
+{
+"name": "block_types",
+"type": "Optional[typing.Tuple[marker.schema.BlockTypes]]",
+"kind": null,
+"flag": false,
+"help": [
+"Default is (<BlockTypes.SectionHeader: '21'>,)."
+]
+},
+{
+"name": "level_count",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The number of levels to use for headings.",
+"Default is 4."
+]
+},
+{
+"name": "merge_threshold",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The minimum gap between headings to consider them part of the same group.",
+"Default is 0.25."
+]
+},
+{
+"name": "default_level",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The default heading level to use if no heading level is detected.",
+"Default is 2."
+]
+},
+{
+"name": "height_tolerance",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The minimum height of a heading to consider it a heading.",
+"Default is 0.99."
+]
+}
+]
+},
+{
+"name": "TableProcessor",
+"doc": "Fills in table HTML.\n\n    - Scanned/garbled pages are full-page OCR'd by the OcrBuilder, which already\n      sets ``block.html`` on their Table blocks - those are left untouched.\n    - Digital (pdftext) tables are reconstructed from the PDF text layer with\n      CPU-only heuristics (see ``table_recon``), which emit the table HTML.\n    - A digital table the heuristics can't resolve (sparse, vector-drawn, low\n      score) falls back to OCRing the table crop with the recognition model.\n\n    There is no dedicated table-structure model.\n    ",
+"settings": [
+{
+"name": "block_types",
+"type": "Optional[typing.Tuple[marker.schema.BlockTypes]]",
+"kind": null,
+"flag": false,
+"help": [
+"Default is (<BlockTypes.Table: '22'>, <BlockTypes.TableOfContents: '24'>, <BlockTypes.Form: '13'>)."
+]
+},
+{
+"name": "mode",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"Conversion mode ('balanced' | 'fast' | 'indra').",
+"Default is balanced."
+]
+},
+{
+"name": "ocr_backend",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"OCR backend: 'auto' (Indra ONNX in fast mode, Surya VLM in balanced mode), 'indra', or 'surya'.",
+"Default is auto."
+]
+},
+{
+"name": "min_recon_score",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"Minimum pdftext reconstruction judge score to accept; below this a",
+"digital table falls back to recognition OCR. None = auto by mode:",
+"0.75 in balanced (spend VLM calls on low-confidence tables), 0.5 in",
+"fast (keep VLM fallback rare).",
+"Default is None."
+]
+},
+{
+"name": "ocr_table_token_floor",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"Minimum token budget when OCRing a table crop to HTML.",
+"Default is 8192."
+]
+},
+{
+"name": "contained_block_types",
+"type": "List[marker.schema.BlockTypes]",
+"kind": null,
+"flag": false,
+"help": [
+"Block types to remove if they're contained inside the tables.",
+"Default is (<BlockTypes.Text: '23'>, <BlockTypes.TextInlineMath: '16'>)."
+]
+},
+{
+"name": "disable_tqdm",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to disable the tqdm progress bar.",
+"Default is False."
+]
+},
+{
+"name": "disable_ocr",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Disable OCR entirely.",
+"Default is False."
+]
+}
+]
+},
+{
+"name": "TextProcessor",
+"doc": "\n    A processor for merging text across pages and columns.\n    ",
+"settings": [
+{
+"name": "block_types",
+"type": "Optional[typing.Tuple[marker.schema.BlockTypes]]",
+"kind": null,
+"flag": false,
+"help": [
+"Default is (<BlockTypes.Text: '23'>, <BlockTypes.TextInlineMath: '16'>)."
+]
+},
+{
+"name": "column_gap_ratio",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The minimum ratio of the page width to the column gap to consider a column break.",
+"Default is 0.02."
+]
+}
+]
+}
+]
+},
+{
+"name": "Converter",
+"classes": [
+{
+"name": "OCRConverter",
+"doc": "",
+"settings": [
+{
+"name": "override_map",
+"type": "Dict[marker.schema.BlockTypes, typing.Type[marker.schema.blocks.base.Block]]",
+"kind": null,
+"flag": false,
+"help": [
+"A mapping to override the default block classes for specific block types.",
+"The keys are `BlockTypes` enum values, representing the types of blocks,",
+"and the values are corresponding `Block` class implementations to use",
+"instead of the defaults.",
+"Default is defaultdict(None, {})."
+]
+},
+{
+"name": "use_llm",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Enable higher quality processing with LLMs.",
+"Default is False."
+]
+},
+{
+"name": "mode",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"Conversion mode: 'no_ocr' (pure PDF text layer + Indra layout),",
+"'fast'/'indra' (Indra ONNX layout + OCR), 'balanced' (smart routing:",
+"Indra + pdftext on clean prose, Surya VLM on tables/math/scanned pages),",
+"or 'vllm' ('surya'/'accurate': full-page Surya VLM OCR on every page,",
+"skipping pdftext and Indra entirely). Defaults by device: 'balanced' on",
+"GPU, 'fast' on CPU/MPS."
+]
+},
+{
+"name": "default_processors",
+"type": "Tuple[marker.processors.BaseProcessor, ...]",
+"kind": null,
+"flag": false,
+"help": [
+"Default is (<class 'marker.processors.equation.EquationProcessor'>,)."
+]
+},
+{
+"name": "default_llm_service",
+"type": "BaseService",
+"kind": null,
+"flag": false,
+"help": [
+"Default is <class 'marker.services.gemini.GoogleGeminiService'>."
+]
+}
+]
+},
+{
+"name": "PdfConverter",
+"doc": "\n    A converter for processing and rendering PDF files into Markdown, JSON, HTML and other formats.\n    ",
+"settings": [
+{
+"name": "override_map",
+"type": "Dict[marker.schema.BlockTypes, typing.Type[marker.schema.blocks.base.Block]]",
+"kind": null,
+"flag": false,
+"help": [
+"A mapping to override the default block classes for specific block types.",
+"The keys are `BlockTypes` enum values, representing the types of blocks,",
+"and the values are corresponding `Block` class implementations to use",
+"instead of the defaults.",
+"Default is defaultdict(None, {})."
+]
+},
+{
+"name": "use_llm",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Enable higher quality processing with LLMs.",
+"Default is False."
+]
+},
+{
+"name": "mode",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"Conversion mode: 'no_ocr' (pure PDF text layer + Indra layout),",
+"'fast'/'indra' (Indra ONNX layout + OCR), 'balanced' (smart routing:",
+"Indra + pdftext on clean prose, Surya VLM on tables/math/scanned pages),",
+"or 'vllm' ('surya'/'accurate': full-page Surya VLM OCR on every page,",
+"skipping pdftext and Indra entirely). Defaults by device: 'balanced' on",
+"GPU, 'fast' on CPU/MPS."
+]
+},
+{
+"name": "default_processors",
+"type": "Tuple[marker.processors.BaseProcessor, ...]",
+"kind": null,
+"flag": false,
+"help": [
+"Default is (<class 'marker.processors.block_relabel.BlockRelabelProcessor'>, <class 'marker.processors.line_merge.LineMergeProcessor'>, <class 'marker.processors.blockquote.BlockquoteProcessor'>, <class 'marker.processors.code.CodeProcessor'>, <class 'marker.processors.equation.EquationProcessor'>, <class 'marker.processors.footnote.FootnoteProcessor'>, <class 'marker.processors.ignoretext.IgnoreTextProcessor'>, <class 'marker.processors.line_numbers.LineNumbersProcessor'>, <class 'marker.processors.list.ListProcessor'>, <class 'marker.processors.page_header.PageHeaderProcessor'>, <class 'marker.processors.marginalia.MarginaliaProcessor'>, <class 'marker.processors.sectionheader.SectionHeaderProcessor'>, <class 'marker.processors.table.TableProcessor'>, <class 'marker.processors.llm.llm_table.LLMTableProcessor'>, <class 'marker.processors.llm.llm_table_merge.LLMTableMergeProcessor'>, <class 'marker.processors.llm.llm_form.LLMFormProcessor'>, <class 'marker.processors.text.TextProcessor'>, <class 'marker.processors.llm.llm_complex.LLMComplexRegionProcessor'>, <class 'marker.processors.llm.llm_image_description.LLMImageDescriptionProcessor'>, <class 'marker.processors.llm.llm_equation.LLMEquationProcessor'>, <class 'marker.processors.llm.llm_handwriting.LLMHandwritingProcessor'>, <class 'marker.processors.llm.llm_mathblock.LLMMathBlockProcessor'>, <class 'marker.processors.llm.llm_sectionheader.LLMSectionHeaderProcessor'>, <class 'marker.processors.llm.llm_page_correction.LLMPageCorrectionProcessor'>, <class 'marker.processors.document_toc.DocumentTOCProcessor'>, <class 'marker.processors.reference.ReferenceProcessor'>, <class 'marker.processors.blank_page.BlankPageProcessor'>, <class 'marker.processors.debug.DebugProcessor'>, <class 'marker.processors.document_toc.DocumentTOCProcessor'>)."
+]
+},
+{
+"name": "default_llm_service",
+"type": "BaseService",
+"kind": null,
+"flag": false,
+"help": [
+"Default is <class 'marker.services.gemini.GoogleGeminiService'>."
+]
+}
+]
+},
+{
+"name": "TableConverter",
+"doc": "",
+"settings": [
+{
+"name": "override_map",
+"type": "Dict[marker.schema.BlockTypes, typing.Type[marker.schema.blocks.base.Block]]",
+"kind": null,
+"flag": false,
+"help": [
+"A mapping to override the default block classes for specific block types.",
+"The keys are `BlockTypes` enum values, representing the types of blocks,",
+"and the values are corresponding `Block` class implementations to use",
+"instead of the defaults.",
+"Default is defaultdict(None, {})."
+]
+},
+{
+"name": "use_llm",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Enable higher quality processing with LLMs.",
+"Default is False."
+]
+},
+{
+"name": "mode",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"Conversion mode: 'no_ocr' (pure PDF text layer + Indra layout),",
+"'fast'/'indra' (Indra ONNX layout + OCR), 'balanced' (smart routing:",
+"Indra + pdftext on clean prose, Surya VLM on tables/math/scanned pages),",
+"or 'vllm' ('surya'/'accurate': full-page Surya VLM OCR on every page,",
+"skipping pdftext and Indra entirely). Defaults by device: 'balanced' on",
+"GPU, 'fast' on CPU/MPS."
+]
+},
+{
+"name": "default_processors",
+"type": "Tuple[marker.processors.BaseProcessor, ...]",
+"kind": null,
+"flag": false,
+"help": [
+"Default is (<class 'marker.processors.table.TableProcessor'>, <class 'marker.processors.llm.llm_table.LLMTableProcessor'>, <class 'marker.processors.llm.llm_table_merge.LLMTableMergeProcessor'>, <class 'marker.processors.llm.llm_form.LLMFormProcessor'>, <class 'marker.processors.llm.llm_complex.LLMComplexRegionProcessor'>)."
+]
+},
+{
+"name": "default_llm_service",
+"type": "BaseService",
+"kind": null,
+"flag": false,
+"help": [
+"Default is <class 'marker.services.gemini.GoogleGeminiService'>."
+]
+},
+{
+"name": "converter_block_types",
+"type": "List[marker.schema.BlockTypes]",
+"kind": null,
+"flag": false,
+"help": [
+"Default is (<BlockTypes.Table: '22'>, <BlockTypes.Form: '13'>, <BlockTypes.TableOfContents: '24'>)."
+]
+}
+]
+}
+]
+},
+{
+"name": "Provider",
+"classes": [
+{
+"name": "DocumentProvider",
+"doc": "",
+"settings": [
+{
+"name": "page_range",
+"type": "List[int]",
+"kind": null,
+"flag": false,
+"help": [
+"The range of pages to process.",
+"Default is None, which will process all pages."
+]
+},
+{
+"name": "pdftext_workers",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The number of workers to use for pdftext.",
+"Default is 4."
+]
+},
+{
+"name": "flatten_pdf",
+"type": "bool",
+"kind": "bool",
+"flag": false,
+"help": [
+"Whether to flatten the PDF structure.",
+"Default is True."
+]
+},
+{
+"name": "force_ocr",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to force OCR on the whole document.",
+"Default is False."
+]
+},
+{
+"name": "ocr_invalid_chars",
+"type": "tuple",
+"kind": null,
+"flag": false,
+"help": [
+"The characters to consider invalid for OCR.",
+"Default is ('�', '�')."
+]
+},
+{
+"name": "ocr_space_threshold",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The minimum ratio of spaces to non-spaces to detect bad text.",
+"Default is 0.7."
+]
+},
+{
+"name": "ocr_newline_threshold",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The minimum ratio of newlines to non-newlines to detect bad text.",
+"Default is 0.6."
+]
+},
+{
+"name": "ocr_alphanum_threshold",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The minimum ratio of alphanumeric characters to non-alphanumeric characters to consider an alphanumeric character.",
+"Default is 0.3."
+]
+},
+{
+"name": "image_threshold",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The minimum coverage ratio of the image to the page to consider skipping the page.",
+"Default is 0.65."
+]
+},
+{
+"name": "strip_existing_ocr",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to strip existing OCR text from the PDF.",
+"Default is False."
+]
+},
+{
+"name": "disable_ocr",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether OCR is disabled.",
+"Default is False."
+]
+},
+{
+"name": "disable_links",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to disable links.",
+"Default is False."
+]
+},
+{
+"name": "keep_chars",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to keep character-level information in the output.",
+"Only affects pdftext pages - OCR'd pages have no character data.",
+"Default is False."
+]
+},
+{
+"name": "cache_pdftext_pages",
+"type": "bool",
+"kind": "bool",
+"flag": false,
+"help": [
+"Cache the raw pdftext pages so table cell text can be assigned",
+"without re-extracting the PDF. Increases memory usage.",
+"Default is True."
+]
+}
+]
+},
+{
+"name": "PdfProvider",
+"doc": "\n    A provider for PDF files.\n    ",
+"settings": [
+{
+"name": "page_range",
+"type": "List[int]",
+"kind": null,
+"flag": false,
+"help": [
+"The range of pages to process.",
+"Default is None, which will process all pages."
+]
+},
+{
+"name": "pdftext_workers",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The number of workers to use for pdftext.",
+"Default is 4."
+]
+},
+{
+"name": "flatten_pdf",
+"type": "bool",
+"kind": "bool",
+"flag": false,
+"help": [
+"Whether to flatten the PDF structure.",
+"Default is True."
+]
+},
+{
+"name": "force_ocr",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to force OCR on the whole document.",
+"Default is False."
+]
+},
+{
+"name": "ocr_invalid_chars",
+"type": "tuple",
+"kind": null,
+"flag": false,
+"help": [
+"The characters to consider invalid for OCR.",
+"Default is ('�', '�')."
+]
+},
+{
+"name": "ocr_space_threshold",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The minimum ratio of spaces to non-spaces to detect bad text.",
+"Default is 0.7."
+]
+},
+{
+"name": "ocr_newline_threshold",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The minimum ratio of newlines to non-newlines to detect bad text.",
+"Default is 0.6."
+]
+},
+{
+"name": "ocr_alphanum_threshold",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The minimum ratio of alphanumeric characters to non-alphanumeric characters to consider an alphanumeric character.",
+"Default is 0.3."
+]
+},
+{
+"name": "image_threshold",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The minimum coverage ratio of the image to the page to consider skipping the page.",
+"Default is 0.65."
+]
+},
+{
+"name": "strip_existing_ocr",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to strip existing OCR text from the PDF.",
+"Default is False."
+]
+},
+{
+"name": "disable_ocr",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether OCR is disabled.",
+"Default is False."
+]
+},
+{
+"name": "disable_links",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to disable links.",
+"Default is False."
+]
+},
+{
+"name": "keep_chars",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to keep character-level information in the output.",
+"Only affects pdftext pages - OCR'd pages have no character data.",
+"Default is False."
+]
+},
+{
+"name": "cache_pdftext_pages",
+"type": "bool",
+"kind": "bool",
+"flag": false,
+"help": [
+"Cache the raw pdftext pages so table cell text can be assigned",
+"without re-extracting the PDF. Increases memory usage.",
+"Default is True."
+]
+}
+]
+},
+{
+"name": "EpubProvider",
+"doc": "",
+"settings": [
+{
+"name": "page_range",
+"type": "List[int]",
+"kind": null,
+"flag": false,
+"help": [
+"The range of pages to process.",
+"Default is None, which will process all pages."
+]
+},
+{
+"name": "pdftext_workers",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The number of workers to use for pdftext.",
+"Default is 4."
+]
+},
+{
+"name": "flatten_pdf",
+"type": "bool",
+"kind": "bool",
+"flag": false,
+"help": [
+"Whether to flatten the PDF structure.",
+"Default is True."
+]
+},
+{
+"name": "force_ocr",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to force OCR on the whole document.",
+"Default is False."
+]
+},
+{
+"name": "ocr_invalid_chars",
+"type": "tuple",
+"kind": null,
+"flag": false,
+"help": [
+"The characters to consider invalid for OCR.",
+"Default is ('�', '�')."
+]
+},
+{
+"name": "ocr_space_threshold",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The minimum ratio of spaces to non-spaces to detect bad text.",
+"Default is 0.7."
+]
+},
+{
+"name": "ocr_newline_threshold",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The minimum ratio of newlines to non-newlines to detect bad text.",
+"Default is 0.6."
+]
+},
+{
+"name": "ocr_alphanum_threshold",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The minimum ratio of alphanumeric characters to non-alphanumeric characters to consider an alphanumeric character.",
+"Default is 0.3."
+]
+},
+{
+"name": "image_threshold",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The minimum coverage ratio of the image to the page to consider skipping the page.",
+"Default is 0.65."
+]
+},
+{
+"name": "strip_existing_ocr",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to strip existing OCR text from the PDF.",
+"Default is False."
+]
+},
+{
+"name": "disable_ocr",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether OCR is disabled.",
+"Default is False."
+]
+},
+{
+"name": "disable_links",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to disable links.",
+"Default is False."
+]
+},
+{
+"name": "keep_chars",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to keep character-level information in the output.",
+"Only affects pdftext pages - OCR'd pages have no character data.",
+"Default is False."
+]
+},
+{
+"name": "cache_pdftext_pages",
+"type": "bool",
+"kind": "bool",
+"flag": false,
+"help": [
+"Cache the raw pdftext pages so table cell text can be assigned",
+"without re-extracting the PDF. Increases memory usage.",
+"Default is True."
+]
+}
+]
+},
+{
+"name": "HTMLProvider",
+"doc": "",
+"settings": [
+{
+"name": "page_range",
+"type": "List[int]",
+"kind": null,
+"flag": false,
+"help": [
+"The range of pages to process.",
+"Default is None, which will process all pages."
+]
+},
+{
+"name": "pdftext_workers",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The number of workers to use for pdftext.",
+"Default is 4."
+]
+},
+{
+"name": "flatten_pdf",
+"type": "bool",
+"kind": "bool",
+"flag": false,
+"help": [
+"Whether to flatten the PDF structure.",
+"Default is True."
+]
+},
+{
+"name": "force_ocr",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to force OCR on the whole document.",
+"Default is False."
+]
+},
+{
+"name": "ocr_invalid_chars",
+"type": "tuple",
+"kind": null,
+"flag": false,
+"help": [
+"The characters to consider invalid for OCR.",
+"Default is ('�', '�')."
+]
+},
+{
+"name": "ocr_space_threshold",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The minimum ratio of spaces to non-spaces to detect bad text.",
+"Default is 0.7."
+]
+},
+{
+"name": "ocr_newline_threshold",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The minimum ratio of newlines to non-newlines to detect bad text.",
+"Default is 0.6."
+]
+},
+{
+"name": "ocr_alphanum_threshold",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The minimum ratio of alphanumeric characters to non-alphanumeric characters to consider an alphanumeric character.",
+"Default is 0.3."
+]
+},
+{
+"name": "image_threshold",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The minimum coverage ratio of the image to the page to consider skipping the page.",
+"Default is 0.65."
+]
+},
+{
+"name": "strip_existing_ocr",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to strip existing OCR text from the PDF.",
+"Default is False."
+]
+},
+{
+"name": "disable_ocr",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether OCR is disabled.",
+"Default is False."
+]
+},
+{
+"name": "disable_links",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to disable links.",
+"Default is False."
+]
+},
+{
+"name": "keep_chars",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to keep character-level information in the output.",
+"Only affects pdftext pages - OCR'd pages have no character data.",
+"Default is False."
+]
+},
+{
+"name": "cache_pdftext_pages",
+"type": "bool",
+"kind": "bool",
+"flag": false,
+"help": [
+"Cache the raw pdftext pages so table cell text can be assigned",
+"without re-extracting the PDF. Increases memory usage.",
+"Default is True."
+]
+}
+]
+},
+{
+"name": "ImageProvider",
+"doc": "",
+"settings": [
+{
+"name": "page_range",
+"type": "List[int]",
+"kind": null,
+"flag": false,
+"help": [
+"The range of pages to process.",
+"Default is None, which will process all pages."
+]
+},
+{
+"name": "image_count",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"Default is 1."
+]
+}
+]
+},
+{
+"name": "PowerPointProvider",
+"doc": "",
+"settings": [
+{
+"name": "page_range",
+"type": "List[int]",
+"kind": null,
+"flag": false,
+"help": [
+"The range of pages to process.",
+"Default is None, which will process all pages."
+]
+},
+{
+"name": "pdftext_workers",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The number of workers to use for pdftext.",
+"Default is 4."
+]
+},
+{
+"name": "flatten_pdf",
+"type": "bool",
+"kind": "bool",
+"flag": false,
+"help": [
+"Whether to flatten the PDF structure.",
+"Default is True."
+]
+},
+{
+"name": "force_ocr",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to force OCR on the whole document.",
+"Default is False."
+]
+},
+{
+"name": "ocr_invalid_chars",
+"type": "tuple",
+"kind": null,
+"flag": false,
+"help": [
+"The characters to consider invalid for OCR.",
+"Default is ('�', '�')."
+]
+},
+{
+"name": "ocr_space_threshold",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The minimum ratio of spaces to non-spaces to detect bad text.",
+"Default is 0.7."
+]
+},
+{
+"name": "ocr_newline_threshold",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The minimum ratio of newlines to non-newlines to detect bad text.",
+"Default is 0.6."
+]
+},
+{
+"name": "ocr_alphanum_threshold",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The minimum ratio of alphanumeric characters to non-alphanumeric characters to consider an alphanumeric character.",
+"Default is 0.3."
+]
+},
+{
+"name": "image_threshold",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The minimum coverage ratio of the image to the page to consider skipping the page.",
+"Default is 0.65."
+]
+},
+{
+"name": "strip_existing_ocr",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to strip existing OCR text from the PDF.",
+"Default is False."
+]
+},
+{
+"name": "disable_ocr",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether OCR is disabled.",
+"Default is False."
+]
+},
+{
+"name": "disable_links",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to disable links.",
+"Default is False."
+]
+},
+{
+"name": "keep_chars",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to keep character-level information in the output.",
+"Only affects pdftext pages - OCR'd pages have no character data.",
+"Default is False."
+]
+},
+{
+"name": "cache_pdftext_pages",
+"type": "bool",
+"kind": "bool",
+"flag": false,
+"help": [
+"Cache the raw pdftext pages so table cell text can be assigned",
+"without re-extracting the PDF. Increases memory usage.",
+"Default is True."
+]
+},
+{
+"name": "include_slide_number",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Default is False."
+]
+}
+]
+},
+{
+"name": "SpreadSheetProvider",
+"doc": "",
+"settings": [
+{
+"name": "page_range",
+"type": "List[int]",
+"kind": null,
+"flag": false,
+"help": [
+"The range of pages to process.",
+"Default is None, which will process all pages."
+]
+},
+{
+"name": "pdftext_workers",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The number of workers to use for pdftext.",
+"Default is 4."
+]
+},
+{
+"name": "flatten_pdf",
+"type": "bool",
+"kind": "bool",
+"flag": false,
+"help": [
+"Whether to flatten the PDF structure.",
+"Default is True."
+]
+},
+{
+"name": "force_ocr",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to force OCR on the whole document.",
+"Default is False."
+]
+},
+{
+"name": "ocr_invalid_chars",
+"type": "tuple",
+"kind": null,
+"flag": false,
+"help": [
+"The characters to consider invalid for OCR.",
+"Default is ('�', '�')."
+]
+},
+{
+"name": "ocr_space_threshold",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The minimum ratio of spaces to non-spaces to detect bad text.",
+"Default is 0.7."
+]
+},
+{
+"name": "ocr_newline_threshold",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The minimum ratio of newlines to non-newlines to detect bad text.",
+"Default is 0.6."
+]
+},
+{
+"name": "ocr_alphanum_threshold",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The minimum ratio of alphanumeric characters to non-alphanumeric characters to consider an alphanumeric character.",
+"Default is 0.3."
+]
+},
+{
+"name": "image_threshold",
+"type": "float",
+"kind": "float",
+"flag": false,
+"help": [
+"The minimum coverage ratio of the image to the page to consider skipping the page.",
+"Default is 0.65."
+]
+},
+{
+"name": "strip_existing_ocr",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to strip existing OCR text from the PDF.",
+"Default is False."
+]
+},
+{
+"name": "disable_ocr",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether OCR is disabled.",
+"Default is False."
+]
+},
+{
+"name": "disable_links",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to disable links.",
+"Default is False."
+]
+},
+{
+"name": "keep_chars",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to keep character-level information in the output.",
+"Only affects pdftext pages - OCR'd pages have no character data.",
+"Default is False."
+]
+},
+{
+"name": "cache_pdftext_pages",
+"type": "bool",
+"kind": "bool",
+"flag": false,
+"help": [
+"Cache the raw pdftext pages so table cell text can be assigned",
+"without re-extracting the PDF. Increases memory usage.",
+"Default is True."
+]
+}
+]
+}
+]
+},
+{
+"name": "Renderer",
+"classes": [
+{
+"name": "ChunkRenderer",
+"doc": "",
+"settings": [
+{
+"name": "image_blocks",
+"type": "Tuple[marker.schema.BlockTypes]",
+"kind": null,
+"flag": false,
+"help": [
+"The list of block types to consider as images.",
+"Default is (<BlockTypes.Picture: '20'>, <BlockTypes.Figure: '11'>, <BlockTypes.Diagram: '31'>)."
+]
+},
+{
+"name": "extract_images",
+"type": "bool",
+"kind": "bool",
+"flag": false,
+"help": [
+"Extract images from the document.",
+"Default is True."
+]
+},
+{
+"name": "image_extraction_mode",
+"type": "Literal['lowres', 'highres']",
+"kind": null,
+"flag": false,
+"help": [
+"The mode to use for extracting images.",
+"Default is highres."
+]
+},
+{
+"name": "keep_pageheader_in_output",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Keep the page header in the output HTML.",
+"Default is False."
+]
+},
+{
+"name": "keep_pagefooter_in_output",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Keep the page footer in the output HTML.",
+"Default is False."
+]
+},
+{
+"name": "add_block_ids",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to add block IDs to the output HTML.",
+"Default is False."
+]
+},
+{
+"name": "page_blocks",
+"type": "Tuple[marker.schema.BlockTypes]",
+"kind": null,
+"flag": false,
+"help": [
+"The list of block types to consider as pages.",
+"Default is (<BlockTypes.Page: '8'>,)."
+]
+}
+]
+},
+{
+"name": "JSONRenderer",
+"doc": "\n    A renderer for JSON output.\n    ",
+"settings": [
+{
+"name": "image_blocks",
+"type": "Tuple[marker.schema.BlockTypes]",
+"kind": null,
+"flag": false,
+"help": [
+"The list of block types to consider as images.",
+"Default is (<BlockTypes.Picture: '20'>, <BlockTypes.Figure: '11'>, <BlockTypes.Diagram: '31'>)."
+]
+},
+{
+"name": "extract_images",
+"type": "bool",
+"kind": "bool",
+"flag": false,
+"help": [
+"Extract images from the document.",
+"Default is True."
+]
+},
+{
+"name": "image_extraction_mode",
+"type": "Literal['lowres', 'highres']",
+"kind": null,
+"flag": false,
+"help": [
+"The mode to use for extracting images.",
+"Default is highres."
+]
+},
+{
+"name": "keep_pageheader_in_output",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Keep the page header in the output HTML.",
+"Default is False."
+]
+},
+{
+"name": "keep_pagefooter_in_output",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Keep the page footer in the output HTML.",
+"Default is False."
+]
+},
+{
+"name": "add_block_ids",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to add block IDs to the output HTML.",
+"Default is False."
+]
+},
+{
+"name": "page_blocks",
+"type": "Tuple[marker.schema.BlockTypes]",
+"kind": null,
+"flag": false,
+"help": [
+"The list of block types to consider as pages.",
+"Default is (<BlockTypes.Page: '8'>,)."
+]
+}
+]
+},
+{
+"name": "HTMLRenderer",
+"doc": "\n    A renderer for HTML output.\n    ",
+"settings": [
+{
+"name": "image_blocks",
+"type": "Tuple[marker.schema.BlockTypes, ...]",
+"kind": null,
+"flag": false,
+"help": [
+"The block types to consider as images.",
+"Default is (<BlockTypes.Picture: '20'>, <BlockTypes.Figure: '11'>, <BlockTypes.Diagram: '31'>)."
+]
+},
+{
+"name": "extract_images",
+"type": "bool",
+"kind": "bool",
+"flag": false,
+"help": [
+"Extract images from the document.",
+"Default is True."
+]
+},
+{
+"name": "image_extraction_mode",
+"type": "Literal['lowres', 'highres']",
+"kind": null,
+"flag": false,
+"help": [
+"The mode to use for extracting images.",
+"Default is highres."
+]
+},
+{
+"name": "keep_pageheader_in_output",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Keep the page header in the output HTML.",
+"Default is False."
+]
+},
+{
+"name": "keep_pagefooter_in_output",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Keep the page footer in the output HTML.",
+"Default is False."
+]
+},
+{
+"name": "add_block_ids",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to add block IDs to the output HTML.",
+"Default is False."
+]
+},
+{
+"name": "page_blocks",
+"type": "Tuple[marker.schema.BlockTypes]",
+"kind": null,
+"flag": false,
+"help": [
+"The block types to consider as pages.",
+"Default is (<BlockTypes.Page: '8'>,)."
+]
+},
+{
+"name": "paginate_output",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to paginate the output.",
+"Default is False."
+]
+}
+]
+},
+{
+"name": "MarkdownRenderer",
+"doc": "",
+"settings": [
+{
+"name": "image_blocks",
+"type": "Tuple[marker.schema.BlockTypes, ...]",
+"kind": null,
+"flag": false,
+"help": [
+"The block types to consider as images.",
+"Default is (<BlockTypes.Picture: '20'>, <BlockTypes.Figure: '11'>, <BlockTypes.Diagram: '31'>)."
+]
+},
+{
+"name": "extract_images",
+"type": "bool",
+"kind": "bool",
+"flag": false,
+"help": [
+"Extract images from the document.",
+"Default is True."
+]
+},
+{
+"name": "image_extraction_mode",
+"type": "Literal['lowres', 'highres']",
+"kind": null,
+"flag": false,
+"help": [
+"The mode to use for extracting images.",
+"Default is highres."
+]
+},
+{
+"name": "keep_pageheader_in_output",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Keep the page header in the output HTML.",
+"Default is False."
+]
+},
+{
+"name": "keep_pagefooter_in_output",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Keep the page footer in the output HTML.",
+"Default is False."
+]
+},
+{
+"name": "add_block_ids",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to add block IDs to the output HTML.",
+"Default is False."
+]
+},
+{
+"name": "page_blocks",
+"type": "Tuple[marker.schema.BlockTypes]",
+"kind": null,
+"flag": false,
+"help": [
+"The block types to consider as pages.",
+"Default is (<BlockTypes.Page: '8'>,)."
+]
+},
+{
+"name": "paginate_output",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to paginate the output.",
+"Default is False."
+]
+},
+{
+"name": "page_separator",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"The separator to use between pages.",
+"Default is '-' * 48."
+]
+},
+{
+"name": "inline_math_delimiters",
+"type": "Tuple[str]",
+"kind": null,
+"flag": false,
+"help": [
+"The delimiters to use for inline math.",
+"Default is ('$', '$')."
+]
+},
+{
+"name": "block_math_delimiters",
+"type": "Tuple[str]",
+"kind": null,
+"flag": false,
+"help": [
+"The delimiters to use for block math.",
+"Default is ('$$', '$$')."
+]
+},
+{
+"name": "html_tables_in_markdown",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Return tables formatted as HTML, instead of in markdown",
+"Default is False."
+]
+}
+]
+},
+{
+"name": "OCRJSONRenderer",
+"doc": "\n    A renderer for OCR JSON output.\n    ",
+"settings": [
+{
+"name": "image_blocks",
+"type": "Tuple[marker.schema.BlockTypes]",
+"kind": null,
+"flag": false,
+"help": [
+"The list of block types to consider as images.",
+"Default is (<BlockTypes.Picture: '20'>, <BlockTypes.Figure: '11'>, <BlockTypes.Diagram: '31'>)."
+]
+},
+{
+"name": "extract_images",
+"type": "bool",
+"kind": "bool",
+"flag": false,
+"help": [
+"Extract images from the document.",
+"Default is True."
+]
+},
+{
+"name": "image_extraction_mode",
+"type": "Literal['lowres', 'highres']",
+"kind": null,
+"flag": false,
+"help": [
+"The mode to use for extracting images.",
+"Default is highres."
+]
+},
+{
+"name": "keep_pageheader_in_output",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Keep the page header in the output HTML.",
+"Default is False."
+]
+},
+{
+"name": "keep_pagefooter_in_output",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Keep the page footer in the output HTML.",
+"Default is False."
+]
+},
+{
+"name": "add_block_ids",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to add block IDs to the output HTML.",
+"Default is False."
+]
+},
+{
+"name": "page_blocks",
+"type": "Tuple[marker.schema.BlockTypes]",
+"kind": null,
+"flag": false,
+"help": [
+"The list of block types to consider as pages.",
+"Default is (<BlockTypes.Page: '8'>,)."
+]
+}
+]
+}
+]
+},
+{
+"name": "Service",
+"classes": [
+{
+"name": "AzureOpenAIService",
+"doc": "",
+"settings": [
+{
+"name": "timeout",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The timeout to use for the service.",
+"Default is 30."
+]
+},
+{
+"name": "max_retries",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The maximum number of retries to use for the service.",
+"Default is 2."
+]
+},
+{
+"name": "retry_wait_time",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The wait time between retries.",
+"Default is 3."
+]
+},
+{
+"name": "max_output_tokens",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The maximum number of output tokens to generate.",
+"Default is None."
+]
+},
+{
+"name": "azure_endpoint",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"The Azure OpenAI endpoint URL. No trailing slash.",
+"Default is None."
+]
+},
+{
+"name": "azure_api_key",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"The API key to use for the Azure OpenAI service.",
+"Default is None."
+]
+},
+{
+"name": "azure_api_version",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"The Azure OpenAI API version to use.",
+"Default is None."
+]
+},
+{
+"name": "deployment_name",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"The deployment name for the Azure OpenAI model.",
+"Default is None."
+]
+}
+]
+},
+{
+"name": "ClaudeService",
+"doc": "",
+"settings": [
+{
+"name": "timeout",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The timeout to use for the service.",
+"Default is 30."
+]
+},
+{
+"name": "max_retries",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The maximum number of retries to use for the service.",
+"Default is 2."
+]
+},
+{
+"name": "retry_wait_time",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The wait time between retries.",
+"Default is 3."
+]
+},
+{
+"name": "max_output_tokens",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The maximum number of output tokens to generate.",
+"Default is None."
+]
+},
+{
+"name": "claude_model_name",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"The name of the Anthropic model to use for the service.",
+"Default is claude-opus-4-8."
+]
+},
+{
+"name": "claude_api_key",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"The Claude API key to use for the service.",
+"Default is None."
+]
+},
+{
+"name": "max_claude_tokens",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The maximum number of tokens to use for a single Claude request.",
+"Default is 8192."
+]
+}
+]
+},
+{
+"name": "GoogleGeminiService",
+"doc": "",
+"settings": [
+{
+"name": "timeout",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The timeout to use for the service.",
+"Default is 30."
+]
+},
+{
+"name": "max_retries",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The maximum number of retries to use for the service.",
+"Default is 2."
+]
+},
+{
+"name": "retry_wait_time",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The wait time between retries.",
+"Default is 3."
+]
+},
+{
+"name": "max_output_tokens",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The maximum number of output tokens to generate.",
+"Default is None."
+]
+},
+{
+"name": "gemini_model_name",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"The name of the Google model to use for the service.",
+"Default is gemini-3.5-flash."
+]
+},
+{
+"name": "thinking_budget",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The thinking token budget to use for the service.",
+"Default is None."
+]
+},
+{
+"name": "gemini_api_key",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"The Google API key to use for the service.",
+"Default is None."
+]
+}
+]
+},
+{
+"name": "OllamaService",
+"doc": "",
+"settings": [
+{
+"name": "timeout",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The timeout to use for the service.",
+"Default is 30."
+]
+},
+{
+"name": "max_retries",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The maximum number of retries to use for the service.",
+"Default is 2."
+]
+},
+{
+"name": "retry_wait_time",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The wait time between retries.",
+"Default is 3."
+]
+},
+{
+"name": "max_output_tokens",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The maximum number of output tokens to generate.",
+"Default is None."
+]
+},
+{
+"name": "ollama_base_url",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"The base url to use for ollama.  No trailing slash.",
+"Default is http://localhost:11434."
+]
+},
+{
+"name": "ollama_model",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"The model name to use for ollama.",
+"Default is gemma3."
+]
+}
+]
+},
+{
+"name": "OpenAIService",
+"doc": "",
+"settings": [
+{
+"name": "timeout",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The timeout to use for the service.",
+"Default is 30."
+]
+},
+{
+"name": "max_retries",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The maximum number of retries to use for the service.",
+"Default is 2."
+]
+},
+{
+"name": "retry_wait_time",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The wait time between retries.",
+"Default is 3."
+]
+},
+{
+"name": "max_output_tokens",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The maximum number of output tokens to generate.",
+"Default is None."
+]
+},
+{
+"name": "openai_base_url",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"The base url to use for OpenAI-like models.  No trailing slash.",
+"Default is https://api.openai.com/v1."
+]
+},
+{
+"name": "openai_model",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"The model name to use for OpenAI-like model.",
+"Default is gpt-5-mini."
+]
+},
+{
+"name": "openai_api_key",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"The API key to use for the OpenAI-like service.",
+"Default is None."
+]
+},
+{
+"name": "openai_image_format",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"The image format to use for the OpenAI-like service. Use 'png' for better compatability",
+"Default is webp."
+]
+}
+]
+},
+{
+"name": "OpenRouterService",
+"doc": "LLM service backed by OpenRouter (https://openrouter.ai).\n\n    OpenRouter exposes an OpenAI-compatible API, so this mirrors the OpenAI\n    service but routes through openrouter.ai and defaults to Gemini Flash 3.5.\n    Used with ``--use_llm`` for accurate mode.\n    ",
+"settings": [
+{
+"name": "timeout",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The timeout to use for the service.",
+"Default is 30."
+]
+},
+{
+"name": "max_retries",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The maximum number of retries to use for the service.",
+"Default is 2."
+]
+},
+{
+"name": "retry_wait_time",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The wait time between retries.",
+"Default is 3."
+]
+},
+{
+"name": "max_output_tokens",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The maximum number of output tokens to generate.",
+"Default is None."
+]
+},
+{
+"name": "openrouter_base_url",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"The OpenRouter API base url.  No trailing slash.",
+"Default is https://openrouter.ai/api/v1."
+]
+},
+{
+"name": "openrouter_model",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"The OpenRouter model id to use.",
+"Default is google/gemini-3.5-flash."
+]
+},
+{
+"name": "openrouter_api_key",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"The OpenRouter API key (falls back to $OPENROUTER_API_KEY).",
+"Default is None."
+]
+},
+{
+"name": "openrouter_image_format",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"Image format sent to the model. Use 'png' for better compatibility.",
+"Default is webp."
+]
+},
+{
+"name": "openrouter_allow_data_collection",
+"type": "bool",
+"kind": "bool",
+"flag": false,
+"help": [
+"Allow non-zero-data-retention providers.  Some models (e.g. Gemini) have no ZDR endpoint, so requests fail unless this is allowed.",
+"Default is True."
+]
+}
+]
+},
+{
+"name": "GoogleVertexService",
+"doc": "",
+"settings": [
+{
+"name": "timeout",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The timeout to use for the service.",
+"Default is 30."
+]
+},
+{
+"name": "max_retries",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The maximum number of retries to use for the service.",
+"Default is 2."
+]
+},
+{
+"name": "retry_wait_time",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The wait time between retries.",
+"Default is 3."
+]
+},
+{
+"name": "max_output_tokens",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The maximum number of output tokens to generate.",
+"Default is None."
+]
+},
+{
+"name": "gemini_model_name",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"The name of the Google model to use for the service.",
+"Default is gemini-3.5-flash."
+]
+},
+{
+"name": "thinking_budget",
+"type": "int",
+"kind": "int",
+"flag": false,
+"help": [
+"The thinking token budget to use for the service.",
+"Default is None."
+]
+},
+{
+"name": "vertex_project_id",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"Google Cloud Project ID for Vertex AI.",
+"Default is None."
+]
+},
+{
+"name": "vertex_location",
+"type": "str",
+"kind": "text",
+"flag": false,
+"help": [
+"Google Cloud Location for Vertex AI.",
+"Default is us-central1."
+]
+},
+{
+"name": "vertex_dedicated",
+"type": "bool",
+"kind": "bool",
+"flag": true,
+"help": [
+"Whether to use a dedicated Vertex AI instance.",
+"Default is False."
+]
+}
+]
+}
+]
+}
+]

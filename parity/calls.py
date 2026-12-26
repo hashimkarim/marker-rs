@@ -253,6 +253,104 @@ def group_markdown2():
         emit("markdown2", [text], convert)
 
 
+def group_floats():
+    """Floats as `repr` and as pydantic write them, with many ties."""
+    import struct
+
+    from pydantic_core import to_json
+
+    for _ in range(CASES * 5):
+        r = rng.random()
+        if r < 0.5:
+            x = struct.unpack("f", struct.pack("f", rng.uniform(0, 10 ** rng.randint(-6, 6))))[0] * rng.choice([1, 0.75, 0.5, 72 / 96])
+        elif r < 0.6:
+            x = round(rng.uniform(-1000, 1000), rng.randint(0, 6))
+        elif r < 0.7:
+            x = float(rng.randint(0, 10 ** rng.randint(1, 20)))
+        else:
+            x = struct.unpack("d", struct.pack("Q", rng.getrandbits(64)))[0]
+        if x == x and abs(x) != float("inf"):
+            emit("repr", [struct.unpack("Q", struct.pack("d", x))[0]], lambda _: repr(x))
+            emit("to_json", [struct.unpack("Q", struct.pack("d", x))[0]], lambda _: to_json(x).decode())
+
+
+def group_command():
+    """Command lines, as Click and `ConfigParser` read them."""
+    import os
+    import tempfile
+
+    import click
+    from marker.config.crawler import crawler
+    from marker.config.parser import ConfigParser
+    from marker.scripts.convert import convert_cli
+    from marker.scripts.convert_single import convert_single_cli
+
+    commands = {c.name: c for c in (convert_cli, convert_single_cli)}
+    own = {name: list(c.params) for name, c in commands.items()}
+    files = []
+    for value in ({"mode": "fast", "output_format": "json", "x": 1}, {"use_llm": True, "page_range": [1, 2], "timeout": 1.5}, [1]):
+        files.append(os.path.join(tempfile.gettempdir(), f"command-config-{len(files)}.json"))
+        with open(files[-1], "w") as f:
+            json.dump(value, f)
+
+    def run(name, args):
+        command = commands[name]
+        command.params = list(own[name])
+        shown = "marker" if name == convert_cli.name else "marker_single"
+        try:
+            with command.make_context(shown, list(args)) as ctx:
+                values = dict(ctx.params)
+        except click.exceptions.Exit:
+            return "exit"
+        except click.UsageError as e:
+            usage = f"{e.ctx.get_usage()}\nTry '{e.ctx.command_path} --help' for help.\n\n" if e.ctx else ""
+            return {"error": f"{usage}Error: {e.format_message()}"}
+        argument = values.pop("fpath" if shown == "marker_single" else "in_folder")
+        parser = ConfigParser(values)
+        return {"argument": argument, "values": values, "config": parser.generate_config_dict(), "service": parser.get_llm_service()}
+
+    def help_page(name, columns):
+        os.environ["COLUMNS"] = str(columns)
+        command = commands[name]
+        command.params = list(own[name])
+        try:
+            click.Command.parse_args  # the page needs the options that parsing adds
+            command.make_context("marker" if name == convert_cli.name else "marker_single", ["x"])
+            context = click.Context(command, info_name="marker" if name == convert_cli.name else "marker_single")
+            return command.get_help(context) + "\n"
+        finally:
+            del os.environ["COLUMNS"]
+
+    for name in commands:
+        for columns in (30, 52, 61, 79, 80, 200):
+            emit("help", [name, columns], help_page)
+
+    settings = [(c, a) for group in crawler.class_config_map.values() for c, m in group.items() for a in m["config"]]
+    words = ["a.pdf", "-", "x y", "", "1", "-1", "0", "3", "true", "no", "1.5", "1e3", " 7 ", "1_0", "1__0", "nope", "é", "it's", "0-3,7", "2,1", "4-2",
+             "a.b.C", "fast", "json", "auto", "vllm", "chunks", *files]
+    plain = [o for name in commands for p in own[name] for o in p.opts if o.startswith("-") and o != "--version"]
+    for _ in range(CASES // 5):
+        name, args = rng.choice(list(commands)), []
+        for _ in range(rng.randint(0, 5)):
+            r = rng.random()
+            if r < 0.15:
+                args.append(rng.choice(words))
+                continue
+            cls, attr = rng.choice(settings)
+            option = rng.choice(plain) if r < 0.6 else f"--{attr}" if r < 0.8 else f"--{cls}_{attr}"
+            if rng.random() < 0.03:
+                option = option[:-1] + rng.choice("xy_")
+            param = next((p for p in own[name] if option in p.opts), None)
+            if rng.random() < 0.1:
+                args.append(f"{option}={rng.choice(words)}")
+            elif param is not None and param.is_flag:
+                args.append(option)
+            else:
+                good = {"--mode": ["fast", "auto", "vllm"], "--output_format": ["json", "html"], "--config_json": files, "--page_range": ["0-3,7", "2,1"]}
+                args += [option, rng.choice(good.get(option, words) if rng.random() < 0.8 else words)] if rng.random() < 0.9 else [option]
+        emit("command", [name, args], run)
+
+
 GROUPS = {n.removeprefix("group_"): f for n, f in list(globals().items()) if n.startswith("group_")}
 
 if __name__ == "__main__":

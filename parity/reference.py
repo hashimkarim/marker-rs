@@ -145,12 +145,13 @@ def block_state(block):
 
 @functools.cache
 def converter(config, renderer="markdown.MarkdownRenderer"):
-    from marker.converters.pdf import PdfConverter
     from marker.models import create_model_dict
+    from marker.util import strings_to_classes
 
     config = json.loads(config)
     service = config.get("llm_service")
-    return PdfConverter(create_model_dict(), renderer=f"marker.renderers.{renderer}", config=config, llm_service=service)
+    kind = strings_to_classes([config.get("converter_cls", "marker.converters.pdf.PdfConverter")])[0]
+    return kind(create_model_dict(), renderer=f"marker.renderers.{renderer}", config=config, llm_service=service)
 
 
 def make_cells(document, parse):
@@ -285,6 +286,26 @@ def balanced(path):
 @stage
 def vllm(path):
     return document(path, mode="vllm")
+
+
+@stage
+def table(path):
+    return document(path, mode="fast", converter_cls="marker.converters.table.TableConverter")
+
+
+@stage
+def table_balanced(path):
+    return document(path, mode="balanced", converter_cls="marker.converters.table.TableConverter")
+
+
+@stage
+def ocr(path):
+    return document(path, mode="fast", converter_cls="marker.converters.ocr.OCRConverter")
+
+
+@stage
+def ocr_balanced(path):
+    return document(path, mode="balanced", converter_cls="marker.converters.ocr.OCRConverter")
 
 
 @stage

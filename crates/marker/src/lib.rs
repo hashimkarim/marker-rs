@@ -6,6 +6,7 @@ pub mod converter;
 pub mod font;
 pub mod log;
 pub mod ocr;
+pub mod output;
 pub mod processors;
 pub mod providers;
 pub mod pyjson;

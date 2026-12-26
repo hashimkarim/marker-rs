@@ -1,6 +1,7 @@
 //! From a file to its output.
 
 use std::path::Path;
+use std::process::Command;
 use std::rc::Rc;
 
 use serde_json::json;
@@ -16,9 +17,9 @@ use crate::processors::{
     SectionHeaderProcessor, TableProcessor, TextProcessor,
 };
 use crate::renderers::{Format, Rendered, Renderer};
-use crate::schema::Document;
+use crate::schema::{BlockType, Document};
 use crate::services::{self, Service};
-use crate::{Result, providers};
+use crate::{Result, providers, settings};
 
 /// `PdfConverter.default_processors`
 pub const PROCESSORS: [&str; 29] = [
@@ -53,8 +54,52 @@ pub const PROCESSORS: [&str; 29] = [
     "DocumentTOCProcessor",
 ];
 
+/// `TableConverter.default_processors`
+const TABLE_PROCESSORS: [&str; 5] =
+    ["TableProcessor", "LLMTableProcessor", "LLMTableMergeProcessor", "LLMFormProcessor", "LLMComplexRegionProcessor"];
+
+/// What a conversion produces: Python's converter classes.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub enum Kind {
+    /// The whole document, `PdfConverter`.
+    #[default]
+    Document,
+    /// Only the tables and forms, `TableConverter`.
+    Tables,
+    /// The text of each line as read from the page image, `OCRConverter`.
+    Ocr,
+}
+
+impl Kind {
+    /// The kind of a converter's import path.
+    pub fn from_class(path: &str) -> Option<Self> {
+        Some(match path.rsplit('.').next()? {
+            "PdfConverter" => Kind::Document,
+            "TableConverter" => Kind::Tables,
+            "OCRConverter" => Kind::Ocr,
+            _ => return None,
+        })
+    }
+
+    /// The names of the usual steps after the blocks are known.
+    pub fn processors(self) -> &'static [&'static str] {
+        match self {
+            Kind::Document => &PROCESSORS,
+            Kind::Tables => &TABLE_PROCESSORS,
+            Kind::Ocr => &["EquationProcessor"],
+        }
+    }
+}
+
+settings! {
+    TableConverter {
+        converter_block_types: Vec<BlockType> = vec![BlockType::Table, BlockType::Form, BlockType::TableOfContents],
+    }
+}
+
 /// Converts files with one configuration.
 pub struct Converter {
+    kind: Kind,
     config: Config,
     models: Rc<Models>,
     format: Format,
@@ -64,14 +109,32 @@ pub struct Converter {
 
 /// Whether the machine has an NVIDIA graphics card.
 fn has_nvidia_gpu() -> bool {
-    Path::new("/dev/nvidia0").exists() || Path::new("/proc/driver/nvidia/version").exists()
+    let lists_gpu = || {
+        let output = Command::new("nvidia-smi").arg("-L").output();
+        output.is_ok_and(|o| o.status.success() && String::from_utf8_lossy(&o.stdout).contains("GPU"))
+    };
+    Path::new("/dev/nvidia0").exists() || Path::new("/proc/driver/nvidia/version").exists() || lists_gpu()
+}
+
+/// `TORCH_DEVICE_MODEL`: what the machine can compute on.
+pub fn device() -> String {
+    let own = || {
+        let is_apple = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+        if has_nvidia_gpu() {
+            "cuda"
+        } else if is_apple {
+            "mps"
+        } else {
+            "cpu"
+        }
+        .to_owned()
+    };
+    pyext::env::var("TORCH_DEVICE").unwrap_or_else(own)
 }
 
 /// The mode for this machine: the large model needs a graphics card.
-fn default_mode() -> &'static str {
-    let device = std::env::var("TORCH_DEVICE").ok();
-    let is_cuda = device.map_or_else(has_nvidia_gpu, |d| d == "cuda");
-    if is_cuda { "balanced" } else { "fast" }
+pub fn default_mode() -> &'static str {
+    if device() == "cuda" { "balanced" } else { "fast" }
 }
 
 /// A step of its own, or one that shares its questions with others.
@@ -146,12 +209,17 @@ impl Converter {
     /// known, and `llm_service` the usual language model; both are names of
     /// Python classes.
     pub fn new(
+        kind: Kind,
         mut config: Config,
         models: Rc<Models>,
         format: Format,
         processors: Option<&[String]>,
         llm_service: Option<&str>,
     ) -> Result<Self> {
+        if kind == Kind::Ocr {
+            config.insert("force_ocr".into(), true.into());
+        }
+        let format = if kind == Kind::Ocr { Format::OcrJson } else { format };
         let mode = config.get("mode").and_then(|m| m.as_str()).filter(|m| !m.is_empty()).map(str::to_owned);
         match mode.as_deref() {
             None => {
@@ -164,28 +232,40 @@ impl Converter {
         }
         let processors = match processors {
             Some(names) => steps(names.iter().map(String::as_str), &config)?,
-            None => steps(PROCESSORS.into_iter(), &config)?,
+            None => steps(kind.processors().iter().copied(), &config)?,
         };
         let uses_llm = config.get("use_llm").is_some_and(|v| bool::read(v) == Some(true));
         let service = llm_service.or(uses_llm.then_some("GoogleGeminiService"));
         let llm = service.map(|name| services::open(name, &config)).transpose()?;
-        Ok(Converter { config, models, format, processors, llm })
+        Ok(Converter { kind, config, models, format, processors, llm })
     }
 
     /// The document after every step; `after` sees it after each one.
     pub fn build(&self, path: &Path, mut after: impl FnMut(&str, &Document)) -> Result<Document> {
         let config = &self.config;
         let provider = providers::open(path, config)?;
-        let mut document = DocumentBuilder::new(config)?.build(
-            provider,
-            &self.models,
-            &LayoutBuilder::new(config)?,
-            &LineBuilder::new(config)?,
-            &OcrBuilder::new(config)?,
-        )?;
+        let (mut builder, mut layout) = (DocumentBuilder::new(config)?, LayoutBuilder::new(config)?);
+        if self.kind == Kind::Tables {
+            // Without OCR, tables can only come from the layout.
+            (layout.force_ocr, layout.ocr_full_page) = (false, false);
+            builder.disable_ocr = true;
+        }
+        let (line, ocr) = (LineBuilder::new(config)?, OcrBuilder::new(config)?);
+        let mut document = builder.build(provider, &self.models, &layout, &line, &ocr)?;
         after("DocumentBuilder", &document);
-        StructureBuilder::new(config)?.build(&mut document);
-        after("StructureBuilder", &document);
+        match self.kind {
+            Kind::Document => {
+                StructureBuilder::new(config)?.build(&mut document);
+                after("StructureBuilder", &document);
+            }
+            Kind::Tables => {
+                let kinds = TableConverter::new(config)?.converter_block_types;
+                for page in &mut document.pages {
+                    page.block.structure.iter_mut().for_each(|s| s.retain(|id| kinds.contains(&id.kind)));
+                }
+            }
+            Kind::Ocr => {}
+        }
         self.process(&mut document, after)?;
         Ok(document)
     }

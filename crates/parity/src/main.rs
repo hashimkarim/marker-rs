@@ -242,12 +242,13 @@ fn llm_config() -> marker::config::Config {
 
 /// Every block with all its data, as the debug processor writes them.
 fn debug(path: &Path) -> Result<Value, Error> {
-    use marker::converter::Converter;
+    use marker::converter::{Converter, Kind};
     use marker::renderers::Format;
     let folder = std::env::temp_dir().join(format!("debug-{}-{:?}", std::process::id(), std::thread::current().id()));
     let config = json!({"mode": "no_ocr", "debug_json": true, "debug_data_folder": folder});
     let models = std::rc::Rc::new(marker::ocr::Models::new(Some(models()))?);
-    let converter = Converter::new(config.as_object().unwrap().clone(), models, Format::Markdown, None, None)?;
+    let converter =
+        Converter::new(Kind::Document, config.as_object().unwrap().clone(), models, Format::Markdown, None, None)?;
     let document = converter.build(path, |_, _| {})?;
     let text = std::fs::read_to_string(document.debug_data_path.ok_or("no debug data")?.join("blocks.json"))?;
     std::fs::remove_dir_all(folder)?;
@@ -265,8 +266,14 @@ fn mode(name: &str) -> marker::config::Config {
     [("mode".to_owned(), json!(name))].into_iter().collect()
 }
 
+fn special(converter: &str, name: &str) -> marker::config::Config {
+    let mut config = mode(name);
+    config.insert("converter_cls".into(), format!("marker.converters.{converter}").into());
+    config
+}
+
 fn document(path: &Path, config: marker::config::Config) -> Result<Value, Error> {
-    use marker::converter::{Converter, PROCESSORS};
+    use marker::converter::{Converter, Kind};
     use marker::ocr::Models;
     use marker::renderers::{Format, Renderer};
     thread_local! {
@@ -274,12 +281,15 @@ fn document(path: &Path, config: marker::config::Config) -> Result<Value, Error>
             std::rc::Rc::new(Models::new(Some(models())).unwrap());
     }
     let service = config.get("llm_service").and_then(Value::as_str).map(str::to_owned);
+    let kind =
+        config.get("converter_cls").and_then(Value::as_str).map_or(Kind::Document, |c| Kind::from_class(c).unwrap());
     let part = |names: &[&str]| {
         let names: Vec<String> = names.iter().map(|n| (*n).to_owned()).collect();
         let models = MODELS.with(|m| m.clone());
-        Converter::new(config.clone(), models, Format::Markdown, Some(&names), service.as_deref())
+        Converter::new(kind, config.clone(), models, Format::Markdown, Some(&names), service.as_deref())
     };
-    let (first, second) = PROCESSORS.split_at(PROCESSORS.iter().position(|p| *p == "TableProcessor").unwrap() + 1);
+    let names = kind.processors();
+    let (first, second) = names.split_at(names.iter().position(|p| *p == "TableProcessor").map_or(0, |i| i + 1));
     let second: Vec<&str> = second.iter().copied().filter(|p| *p != "DebugProcessor").collect();
     let (converter, rest) = (part(first)?, part(&second)?);
     let mut steps = Vec::new();
@@ -307,7 +317,7 @@ fn document(path: &Path, config: marker::config::Config) -> Result<Value, Error>
         after("cells", &document);
     }
     rest.process(&mut document, &mut after)?;
-    let text = converter.render(&mut document)?;
+    let text = Renderer::new(Format::Markdown, &config)?.render(&mut document)?;
     let mut render = |format| Renderer::new(format, &config)?.render(&mut document);
     let images: Vec<Value> = text
         .images
@@ -347,6 +357,10 @@ fn main() -> Result<(), Error> {
         "fast" => |path: &Path| document(path, mode("fast")),
         "balanced" => |path: &Path| document(path, mode("balanced")),
         "vllm" => |path: &Path| document(path, mode("vllm")),
+        "table" => |path: &Path| document(path, special("table.TableConverter", "fast")),
+        "table_balanced" => |path: &Path| document(path, special("table.TableConverter", "balanced")),
+        "ocr" => |path: &Path| document(path, special("ocr.OCRConverter", "fast")),
+        "ocr_balanced" => |path: &Path| document(path, special("ocr.OCRConverter", "balanced")),
         "llm" => |path: &Path| document(path, llm_config()),
         _ => return Err(format!("unknown stage {stage}").into()),
     };
