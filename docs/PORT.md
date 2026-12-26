@@ -1,0 +1,75 @@
+# Port contract
+
+## Reference
+
+marker-pdf 2.2.1, indra-ocr 1.3.1, surya-ocr 0.24.1, pdftext 0.7.1 (all
+Apache-2.0 code). Pin these exactly, along with the model revisions they
+download. Do not follow upstream until the port is complete.
+
+## Scope
+
+Everything marker-pdf 2.2.1 does for a user:
+
+- **Input:** PDF and images first, then DOCX, PPTX, XLSX, HTML and EPUB.
+- **Modes:** `no_ocr`, `fast`, `balanced` and `vllm`. The large models stay
+  behind `llama-server` or vLLM, as they do in Python; port the client,
+  server management, prompts and parsers, not the inference engine.
+- **Pipeline:** providers, builders, all processors (including the optional
+  LLM ones), schema, converters (PDF, table, OCR and any others present).
+- **Output:** Markdown, JSON, HTML, chunks, OCR JSON, extracted images,
+  metadata.
+- **LLM services:** each one in `marker/services`.
+- **Interface:** the CLI commands, their options and config files, and the
+  HTTP server. The Streamlit viewer is out of scope.
+
+Work in this order, finishing each with its comparison before the next:
+
+1. Comparison harness: capture Python's intermediate results per stage, and
+   compare final outputs.
+2. pdftext (PDFium text layer) and the PDF provider.
+3. Indra OCR and layout on ONNX Runtime.
+4. Schema, builders, processors, renderers: `no_ocr` and `fast` end to end.
+5. `balanced` and `vllm`.
+6. LLM processors and services.
+7. Other input formats, batch CLI, server.
+8. Performance: profile, then optimise without changing output.
+
+## Definition of done
+
+- Every module and option of the reference is listed in the status table as
+  done, or as out of scope with a reason.
+- **Stage parity:** intermediate results equal Python's on the corpora:
+  exact for text and structure, within a stated tolerance for floats.
+- **Output parity:** `no_ocr` and `fast` output is identical to Python's on
+  the 210-page olmOCR-Bench sample and the five full documents, or each
+  difference is explained under "Deliberate differences". `balanced` depends
+  on model sampling, so compare it with Python's own run-to-run variation.
+- **Accuracy:** the olmOCR-Bench sample score is no lower than Python's, both
+  measured on the same machine. Earlier laptop scores for Python: `fast` 65.7,
+  `balanced` 78.5, `no_ocr` 39.0.
+- **Cost:** wall time, CPU time, peak RAM and install size are measured
+  against Python in alternating runs with the same cores.
+- `cargo fmt --check`, `cargo clippy -D warnings` and `cargo test` pass in CI.
+- An independent review has compared the port with the Python source, module
+  by module, looking for missing behaviour.
+
+## Known so far
+
+- `oar-ocr` 0.12.0 (Apache-2.0) ports Indra 1.1.2. It is a possible starting
+  point with attribution, but the reference here is 1.3.1. It scored 59.0
+  on the sample, against 65.7 for Python Marker 2 `fast`, with the largest
+  gaps in arXiv math, scanned math and tables. The cause is unproven.
+- Marker 2 `fast` kept no images in earlier runs. Reproduce that behaviour
+  first. An improvement would be a separate option, off by default.
+- In one profile of `fast`, ONNX Runtime was 47% of the time, so most of any
+  speed gain has to come from the rest.
+
+## Status
+
+| Component | State | Proof |
+| --- | --- | --- |
+| Everything | not started | |
+
+## Deliberate differences
+
+None yet.
