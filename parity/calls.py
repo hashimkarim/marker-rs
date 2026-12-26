@@ -163,6 +163,96 @@ def group_blocks():
         emit("headings", [heights], headings.bucket_headings)
 
 
+def group_surya():
+    """Surya's parsers."""
+    import dataclasses
+
+    from surya.inference.compact import decode
+    from surya.inference.merged_cells import convert_merged_cells
+    from surya.inference.parsers import clean_block_html, parse_full_page_html, parse_layout, sanitize_ocr_html
+    from surya.inference.util import detect_repeat_token
+    from surya.recognition import _detect_repeat_loop
+
+    from surya_server import made_up
+
+    bits = ["<td>", "</td>", "<tr>", "</tr>", "<th colspan=2>", "</th>", "<table>", "</table>", "<thead>", "</thead>", "<tbody>", "</tbody>",
+            "<div>", "</div>", "<p>", "</p>", "<br>", "<|Text|><|1|><|2|><|3|><|004|>", "<|box|><|1|><|2|><|3|><|4|>", "<|Page-Header|><|1|><|2|>", "<|",
+            "<tr class='a\"b' data-kind=x checked>", "<img alt=\"a\" border=0/>", "<TD data-kind='parent' data-cs=2>", "<td data-kind=\"ghost\">", "text", " ", "\n",
+            "<math>", "</math>", "<|im_end|>", "<script src=x>", "</script >", "<style>", "</style>", " onload=\"x\"", " on_a='<b>'", " href=javascript:x", " src=\" data : text/html,1\"",
+            "<a", ">", "<object>", "</OBJECT\n>", "```html\n", "\n```", '<div data-bbox="1 2 3 4" data-label="Text">', "<div data-bbox='1 2 x 4' data-label=Text>", "<", "é", "\x1f"]
+    places = ['"1 2 3 4"', '"<|1|><|22|><|3|><|4|>"', '"1,2, 3 4"', "[1, 2.5, 3, 4]", '["1", 2, 3, 4]', '"1 2 3"', "null", '"a b c d"', "7", "{}", '[null, 1, 2, 3]', '["x", null, 1, 2]', '"1_0 2 3 4e1"']
+
+    def layout(text):
+        try:
+            return [[b.label, list(b.bbox), b.count] for b in parse_layout(text)]
+        except Exception:
+            return None
+
+    def page(text):
+        return [[b.label, list(b.bbox), b.html, b.truncated] for b in parse_full_page_html(text)]
+
+    assert dataclasses
+    for i in range(CASES):
+        text = "".join(rng.choice(bits) for _ in range(rng.randint(1, 14)))
+        emit("sanitize", [text], sanitize_ocr_html)
+        emit("decode", [text], decode)
+        emit("merged_cells", [text], convert_merged_cells)
+        emit("clean_block", [text], clean_block_html)
+        emit("full_page", [text], page)
+        made = made_up(rng.choice(["layout", "block image", "page"]), i)
+        text = made[0] if made != 500 else ""
+        emit("clean_block", [text], clean_block_html)
+        emit("full_page", [text], page)
+        emit("layout", [text], layout)
+        entry = ", ".join(f'"{k}": {v}' for k, v in (("label", rng.choice(['"Text"', "null", "3", "true"])), ("bbox", rng.choice(places)),
+                          ("count", rng.choice(["50", '"50"', "null", "-3", "2.7", '"x"', "true", "[]"]))) if rng.random() < 0.95)
+        emit("layout", [rng.choice(["", "text ", "```json\n"]) + "[{" + entry + "}, {\"bbox\": \"1 2 3 4\"}]" + rng.choice(["", "\n```", "x"])], layout)
+        text = "".join(rng.choice("ab ") for _ in range(rng.randint(0, 5))) + "".join(rng.choice("ab") for _ in range(rng.randint(1, 60))) * rng.randint(1, 18)
+        emit("loop", [text], _detect_repeat_loop)
+        assert _detect_repeat_loop(text) == detect_repeat_token(text)
+
+
+MARKDOWN = [
+    "word", "two words", " ", "  ", "\n", "\n", "\n", "\n\n", "\n\n", "  \n", "\t", "    ", "a", "é", "日本", "x_y", "f(x)", "3 < 4", "a > b", "&", "&amp;", "&x",
+    "*", "**", "***", "_", "__", "___", "*em*", "**strong**", "_em_", "***both***", "`code`", "``a`b``", "`", "`a|b`", "\\*", "\\_", "\\", "\\\\", "\\<b>", "\\|", "\\`",
+    "\n# ", "\n## Title ##\n", "\nTitle\n===\n", "\nTitle\n---\n", "\n-\n", "\n---\n", "\n* * *\n", "\n- ", "\n* ", "\n+ ", "\n1. ", "\n2. ", "\n  - ", "\n    - ", "\n    1. ",
+    "\n- a\n- b\n", "\n1. a\n2. b\n", "\n- a\n\n- b\n", "\n- a\n    - b\n        - c\n- d\n\n", "\n3. x\n\n   more\n4. y\n", "\n- a\n1. b\n",
+    "\n> ", "\n> quote\n> more\n", "\n>> deep\n", "\n    code <b>\n", "\n```\ncode\n```\n", "[text](http://a.b/c_d)", "[text](<u v> \"title\")", "[a](b 'c*d')", "[x][id]", "[id][]", "[id]",
+    "\n[id]: http://e.f/*g*?a=1&b=2 \"T\"\n", "\n[ID]: <u>\n", "![alt *x*](i.png)", "![a][id]", "[![i](j)](k)", "[a [b] c](d(e)f)", "](", "[", "]", "(", ")", "![", "<http://a.b/c_d*e>", "<me@example.com>",
+    "<b>", "</b>", "<i>x</i>", "<sup>2</sup>", "<br>", "<br/>", "\n<div>\n", "\n</div>\n", "\n<p>para</p>\n", "\n<table><tr><td>*x*</td></tr></table>\n", "\n<hr>\n", "\n\n<hr />\n\n", "\n<span>\n*a*\n</span>\n",
+    "\n<!-- c -->\n", "\n\n  <!-- *é* -->  \n\n", "<!-- in -->", "<math>x_1 * y_2</math>", '\n<math display="block">\\frac{a}{b}</math>\n', "<a href='u_v_w'>", "</a>", "<?pi?>", "\n<pre>\n*x*\n</pre>\n", "\n</div>", "<", ">", "|",
+    "\n| a | b |\n|---|:-:|\n| 1 | *2* |\n", "\na | b\n--|--:\n1 | 2 | 3\nx |\n", "\n| **Labels** | **Values** |\n| --- | --- |\n| `a|b` | c \\| d |\n", "\n|a|\n|-|\n", "\n| h |\n| --- | --- |\n| x |\n",
+    "1.", "2.", "-", "+", "#", "=", "!", ".", "\u00a0", "\x0b", "\u2028", "\r\n", "“q”", "$x$", "{", "}", "'", '"',
+]
+
+
+def group_markdown2():
+    import markdown2
+
+    state = [0]
+
+    def random():
+        state[0] = (state[0] * 1103515245 + 12345) % (1 << 31)
+        return state[0] % 100 / 100
+
+    encode = markdown2.Markdown._encode_email_address
+
+    def seeded(self, address):
+        state[0] = 1
+        return encode(self, address)
+
+    markdown2.random, markdown2.Markdown._encode_email_address = random, seeded
+
+    def convert(text):
+        md = markdown2.Markdown(extras=["tables"])
+        # A mark hidden in the text of an image stays hidden in Python
+        return str(md._unescape_special_chars(md.convert(text)))
+
+    for _ in range(CASES * 2):
+        text = "".join(rng.choice(MARKDOWN) for _ in range(rng.randint(1, rng.choice([4, 10, 25]))))
+        emit("markdown2", [text], convert)
+
+
 GROUPS = {n.removeprefix("group_"): f for n, f in list(globals().items()) if n.startswith("group_")}
 
 if __name__ == "__main__":

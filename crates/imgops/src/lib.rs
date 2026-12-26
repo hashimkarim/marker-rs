@@ -5,6 +5,7 @@
 mod components;
 mod ink;
 mod jpeg;
+mod lanczos;
 mod morph;
 mod resize;
 mod warp;
@@ -12,6 +13,7 @@ mod warp;
 pub use components::{Component, connected_components};
 pub use ink::{ink, is_blank};
 pub use jpeg::encode_jpeg;
+pub use lanczos::resize_lanczos;
 pub use morph::{dilate, open, otsu_level};
 pub use resize::{resize_area, resize_linear, shrink_area, widen_linear_f32};
 pub use warp::{Border, Matrix, invert_affine, rotation_matrix, warp_affine};
@@ -54,6 +56,15 @@ impl<T: Copy> Image<T> {
             data.extend_from_slice(&self.row(y)[x0..x1]);
         }
         Image { w: x1 - x0, h: y1 - y0, data }
+    }
+
+    /// `PIL.Image.crop`: what is outside of the image gets `outside`.
+    pub fn crop_padded(&self, x0: i64, y0: i64, x1: i64, y1: i64, outside: T) -> Self {
+        Self::build((x1 - x0).max(0) as usize, (y1 - y0).max(0) as usize, |x, y| {
+            let (x, y) = (x as i64 + x0, y as i64 + y0);
+            let inside = (0..self.w as i64).contains(&x) && (0..self.h as i64).contains(&y);
+            if inside { self.data[y as usize * self.w + x as usize] } else { outside }
+        })
     }
 
     /// `numpy.rot90(image, k)`: `k` quarter turns counter-clockwise.

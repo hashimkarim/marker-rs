@@ -233,6 +233,16 @@ def fast(path):
     return document(path, "fast")
 
 
+@stage
+def balanced(path):
+    return document(path, "balanced")
+
+
+@stage
+def vllm(path):
+    return document(path, "vllm")
+
+
 def run_one(job):
     name, pdf, out = job
     out.parent.mkdir(parents=True, exist_ok=True)

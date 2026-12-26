@@ -90,17 +90,3 @@ pub(super) fn starts_item(line: &str) -> bool {
     regex!(PREFIX, r"^~*(?:[-*•·▪▸◦‣⁃]|\d+[.)]|[a-zA-Z][.)])~+");
     PREFIX.is_match(line)
 }
-
-/// Whether the text ends in a sequence that repeats too often: the usual way
-/// for a model's output to go wrong.
-pub fn has_repeat_loop(text: &str) -> bool {
-    const WINDOW: usize = 500;
-    let text: Vec<char> = text.chars().collect();
-    (1..=WINDOW / 2).take_while(|_| !text.is_empty()).any(|length| {
-        // Python's slice stops at the start of a short text.
-        let tail = &text[text.len().saturating_sub(length)..];
-        let allowed = (4.0 * (1.0 + 3.0 / length as f64)) as usize;
-        let repeats = text.rchunks(length).take_while(|chunk| *chunk == tail && chunk.len() == length).count();
-        repeats > allowed
-    })
-}

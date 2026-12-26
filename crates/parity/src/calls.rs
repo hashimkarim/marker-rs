@@ -33,6 +33,20 @@ fn call(name: &str, args: &[Value]) -> Option<Value> {
             let heights: Vec<f64> = args[0].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
             json!(marker::processors::bucket_headings(&heights, 4, 0.25))
         }
+        "sanitize" => surya::sanitize_ocr_html(text(0)).into(),
+        "decode" => surya::decode(text(0)).into(),
+        "merged_cells" => surya::convert_merged_cells(text(0)).into(),
+        "clean_block" => surya::clean_block_html(text(0)).into(),
+        "full_page" => {
+            let blocks = surya::parse_full_page_html(text(0));
+            blocks.iter().map(|b| json!([b.label, b.bbox, b.html, b.truncated])).collect()
+        }
+        "layout" => {
+            let blocks = surya::parse_layout(text(0)).ok()?;
+            blocks.iter().map(|b| json!([b.label, b.bbox, b.count])).collect()
+        }
+        "markdown2" => json!(markdown::markdown(text(0))),
+        "loop" => surya::has_repeat_loop(text(0)).into(),
         _ => panic!("no function {name}"),
     })
 }

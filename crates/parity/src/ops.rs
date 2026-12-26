@@ -88,6 +88,11 @@ fn run(op: &str, args: &Value, a: &[Array]) -> f64 {
             let pixels = a[0].u8().as_chunks::<3>().0.to_vec();
             diff(&imgops::encode_jpeg(&Image::from_vec(a[0].shape[1], a[0].shape[0], pixels)), &out.u8())
         }
+        "lanczos" => {
+            let pixels = a[0].u8().as_chunks::<3>().0.to_vec();
+            let image = Image::from_vec(a[0].shape[1], a[0].shape[0], pixels);
+            diff(imgops::resize_lanczos(&image, out.shape[1], out.shape[0]).data.as_flattened(), &out.u8())
+        }
         "otsu" => diff(&[imgops::otsu_level(&a[0].gray()) as f64], &out.f64()),
         "shrink_area" => {
             let got = imgops::shrink_area(&a[0].gray(), args["f"].as_f64().unwrap());

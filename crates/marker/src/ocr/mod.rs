@@ -4,7 +4,9 @@
 mod html;
 mod indra;
 pub mod models;
+mod surya;
 
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use imgops::Rgb;
@@ -12,7 +14,8 @@ use imgops::Rgb;
 use crate::Result;
 use crate::schema::{BlockType, Polygon};
 
-pub use html::{format_inline_html, has_repeat_loop};
+pub use ::surya::{SpawnError, has_repeat_loop};
+pub use html::format_inline_html;
 pub use indra::{Indra, Source as PageSource};
 
 /// Which recognizer reads for a mode: Indra or Surya.
@@ -43,42 +46,22 @@ impl Reader {
 /// The models of a conversion.
 pub struct Models {
     pub indra: Indra,
-    pub surya: Box<dyn Surya>,
+    /// The vision-language model on an inference server.
+    pub surya: ::surya::Manager,
 }
-
-/// Surya's vision-language model on an inference server.
-pub trait Surya: Recognizer {
-    fn layout(&self, images: &[Rc<Rgb>]) -> Result<Vec<LayoutResult>>;
-}
-
-/// Stands in for Surya where no inference server is set up.
-pub struct NoSurya;
-
-impl Recognizer for NoSurya {
-    fn read(&self, _: &[Rc<Rgb>], _: Option<&[LayoutResult]>, _: bool) -> Result<Vec<PageResult>> {
-        Err(SpawnError("no inference server".into()).into())
-    }
-}
-
-impl Surya for NoSurya {
-    fn layout(&self, _: &[Rc<Rgb>]) -> Result<Vec<LayoutResult>> {
-        Err(SpawnError("no inference server".into()).into())
-    }
-}
-
-/// The inference server cannot be started; Indra reads instead.
-#[derive(Debug)]
-pub struct SpawnError(pub String);
-
-impl std::fmt::Display for SpawnError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for SpawnError {}
 
 impl Models {
+    /// The models, which are loaded or started when they are first needed.
+    /// `indra_dir` holds Indra's files if they are not in the usual place.
+    pub fn new(indra_dir: Option<PathBuf>) -> Result<Self> {
+        let surya = ::surya::Manager::new(None, ::surya::Settings::from_env()?)?;
+        Ok(Models { indra: Indra::new(indra_dir), surya })
+    }
+
+    pub fn surya_layout(&self, images: &[Rc<Rgb>]) -> Result<Vec<LayoutResult>> {
+        surya::layout(&self.surya, images)
+    }
+
     /// Reads with the recognizer of the mode, or with Indra if the inference
     /// server of Surya does not start.
     pub fn read(
@@ -92,7 +75,7 @@ impl Models {
         if reader == Reader::Indra {
             return self.indra.read(images, layouts, full_page);
         }
-        match self.surya.read(images, layouts, full_page) {
+        match surya::read(&self.surya, images, layouts, full_page) {
             Err(e) if may_fall_back && e.is::<SpawnError>() => {
                 crate::log::warning(&format!("Surya inference server unavailable ({e}); falling back to Indra."));
                 self.indra.read(images, layouts, full_page)
@@ -110,12 +93,13 @@ pub struct LayoutBox {
     pub label: String,
     /// An estimate of the tokens in the answer.
     pub count: usize,
+    pub confidence: f64,
 }
 
 impl LayoutBox {
     /// A box to read a block's part of an image with.
     pub fn of_block(kind: BlockType, polygon: Polygon, count: usize) -> Self {
-        LayoutBox { polygon, label: kind.layout_label().to_owned(), count }
+        LayoutBox { polygon, label: kind.layout_label().to_owned(), count, confidence: 1.0 }
     }
 }
 
@@ -143,10 +127,4 @@ pub struct BlockResult {
 pub struct PageResult {
     pub blocks: Vec<BlockResult>,
     pub size: [f64; 2],
-}
-
-/// Reads page images: whole, or the regions of `layouts` one by one. With
-/// `full_page` the layouts are for the pages that cannot be read whole.
-pub trait Recognizer {
-    fn read(&self, images: &[Rc<Rgb>], layouts: Option<&[LayoutResult]>, full_page: bool) -> Result<Vec<PageResult>>;
 }

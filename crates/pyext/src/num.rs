@@ -37,6 +37,30 @@ pub fn float_repr(x: f64) -> String {
     }
 }
 
+/// `sum()` of floats, which compensates rounding errors since Python 3.12.
+pub fn pysum(values: impl IntoIterator<Item = f64>) -> f64 {
+    let (mut sum, mut lost) = (0.0f64, 0.0f64);
+    for x in values {
+        let t = sum + x;
+        lost += if sum.abs() >= x.abs() { (sum - t) + x } else { (x - t) + sum };
+        sum = t;
+    }
+    if lost != 0.0 && lost.is_finite() { sum + lost } else { sum }
+}
+
+/// `float(text)`.
+pub fn parse_float(text: &str) -> Option<f64> {
+    let text = crate::strip(text);
+    let bytes = text.as_bytes();
+    // Python allows an underscore between two digits.
+    let is_digit = |i: usize| bytes.get(i).is_some_and(u8::is_ascii_digit);
+    let is_placed = |i: usize| i > 0 && is_digit(i - 1) && is_digit(i + 1);
+    if !(0..bytes.len()).all(|i| bytes[i] != b'_' || is_placed(i)) {
+        return None;
+    }
+    text.replace('_', "").parse().ok()
+}
+
 /// `statistics.median` / `numpy.median` of a non-empty slice.
 pub fn median(values: &[f64]) -> f64 {
     let mut sorted = values.to_vec();

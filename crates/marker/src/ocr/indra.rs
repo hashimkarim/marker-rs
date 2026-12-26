@@ -10,7 +10,7 @@ use indra::{BLOCK_CLASSES, Box5, Ocr, State};
 use pyext::{is_alpha, lstrip, mean_f32, median, median_f32, pairwise_sum, round_n, split_lines, split_ws, strip};
 
 use super::html::{display_math, format_block_html, format_inline_html, format_list_html, join_lines, starts_item};
-use super::{BlockResult, LayoutBox, LayoutResult, PageResult, Recognizer};
+use super::{BlockResult, LayoutBox, LayoutResult, PageResult};
 use crate::providers::Provider;
 use crate::schema::{Document, Page, Polygon, ProviderLine, SpanFormat};
 use crate::table_recon::{TableLine, reconstruct, table_lines};
@@ -34,8 +34,10 @@ pub struct Indra {
 /// Where the text of a page came from.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Source {
-    /// The PDF's text, perhaps with some lines read from the image.
+    /// The PDF's text.
     Text,
+    /// The PDF's text, with some lines read from the image.
+    Hybrid,
     Image,
 }
 
@@ -168,6 +170,7 @@ impl Indra {
                     polygon: Polygon::from_bbox(r.bbox),
                     label: r.label.to_owned(),
                     count: 0,
+                    confidence: 1.0,
                 });
                 Ok(LayoutResult { boxes: boxes.collect(), size: page.block.polygon.size(), error: false })
             })
@@ -305,7 +308,11 @@ impl Indra {
                 let scale = converter.page_scale(&page);
                 let size = [page.width(), page.height()].map(|v| (v as f64 * scale).max(1.0));
                 let read = converter.page(&mut state, &file, i);
-                let source = if matches!(read.source, "text" | "hybrid") { Source::Text } else { Source::Image };
+                let source = match read.source {
+                    "text" => Source::Text,
+                    "hybrid" => Source::Hybrid,
+                    _ => Source::Image,
+                };
                 Ok((page_result(&read, size), source))
             })
             .collect()
@@ -478,8 +485,15 @@ impl Indra {
     }
 }
 
-impl Recognizer for Indra {
-    fn read(&self, images: &[Rc<Rgb>], layouts: Option<&[LayoutResult]>, full_page: bool) -> Result<Vec<PageResult>> {
+impl Indra {
+    /// Reads page images: whole, or the regions of `layouts` one by one. With
+    /// `full_page` the layouts are for the pages that cannot be read whole.
+    pub fn read(
+        &self,
+        images: &[Rc<Rgb>],
+        layouts: Option<&[LayoutResult]>,
+        full_page: bool,
+    ) -> Result<Vec<PageResult>> {
         let boxes = |i: usize| layouts.and_then(|l| l.get(i)).map(|l| l.boxes.as_slice());
         let read = |(i, image): (usize, &Rc<Rgb>)| {
             if full_page {
@@ -493,6 +507,7 @@ impl Recognizer for Indra {
                 polygon: Polygon::from_bbox([0.0, 0.0, image.w as f64, image.h as f64]),
                 label: "Text".into(),
                 count: 0,
+                confidence: 1.0,
             };
             Ok(self.read_regions(image, boxes(i).unwrap_or(&[whole])))
         };

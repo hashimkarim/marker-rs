@@ -14,10 +14,16 @@ imgops = { path = "crates/imgops" }
 pyext = { path = "crates/pyext" }
 soup = { path = "crates/soup" }
 ftfy = { path = "crates/ftfy" }
+fancy-regex = "0.16"
+markdown = { path = "crates/markdown" }
 marker = { path = "crates/marker" }
 indra = { path = "crates/indra" }
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-24"] }
+base64 = "0.22"
+libc = "0.2"
+png = "0.18"
 regex = "1"
+surya = { path = "crates/surya" }
 ureq = { version = "3", default-features = false, features = ["rustls", "gzip", "json"] }
 unicode-normalization = "0.1"
 zip = { version = "2", default-features = false, features = ["deflate"] }

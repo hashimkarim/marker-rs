@@ -120,6 +120,16 @@ def jpeg():
 
 
 @group
+def lanczos():
+    for i in range(1500):
+        h, w, h2, w2 = (int(v) for v in rng.integers(1, 40 if i % 3 else 300, 4))
+        a = rng.integers(0, 256, (h, w, 3), np.uint8)
+        if i % 2:
+            a = np.where(cv2.GaussianBlur(a, (7, 7), 0) < 124, 0, 255).astype(np.uint8)
+        yield "lanczos", {}, a, np.asarray(Image.fromarray(a).resize((w2, h2), Image.Resampling.LANCZOS))
+
+
+@group
 def numeric():
     for lo, hi in ((-100, 90), (-20, 0), (-1, 1), (-110, 100)):
         x = rng.uniform(lo, hi, 200_000).astype(np.float32)

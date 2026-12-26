@@ -81,10 +81,21 @@ Work in this order, finishing each with its comparison before the next:
 | Text helpers of the builders and processors: `fix_latex`, `clean_html`, garble score, script check, header similarity, heading levels (k-means) | done | `parity/calls.sh blocks`: 100000/100000 calls and 4000/4000 heading sets equal |
 | Schema, builders, the 19 processors without a language model, renderers: Markdown, HTML, JSON, chunks, OCR JSON, images, metadata; `no_ocr` | done | `parity/stage.sh no_ocr`: 5/5 documents and 210/210 pages equal after every processor and in every output, tolerance 0 |
 | The same in `fast` | done | `parity/stage.sh fast`: 5/5 documents and 210/210 pages equal, tolerance 0 |
+| Surya 0.24.1 client (`surya`): prompts, requests and retries, image scaling, decoder of the compact format, parsers, merged cells, blank blocks, server start and reuse (vLLM, llama-server, llama-cli, mlx) | done; servers other than llama-server need a test with stand-ins | `parity/calls.sh surya`: 200000/200000 random calls equal; `parity/ops.sh lanczos`: 1500/1500 images equal; the requests, by the stages below |
+| `vllm` | done with made-up answers | `parity/surya.sh vllm made-up`: 5/5 documents and 210/210 pages equal, tolerance 0; every question of the port was also asked by Python |
+| `balanced` | done with made-up answers | `parity/surya.sh balanced made-up`: 5/5 documents and 210/210 pages equal (one in a process of its own, as in `no_ocr`), tolerance 0; the same questions |
+| markdown2 2.5.6 with `tables` (`markdown`) | done | `parity/calls.sh markdown2`: 40000/40000 random texts equal |
 | Debug processor | not started | |
-| `balanced`, `vllm`, language model processors and services | not started | |
+| Language model processors and services | not started | |
 | Images, DOCX, PPTX, XLSX, HTML, EPUB | not started | |
 | Table and OCR converters, configuration, CLI commands, server | not started | |
+
+### Out of scope in Surya
+
+- The encoder of the compact format and its canonical form: only used to train
+  the model.
+- Text detection, text line recognition and the OCR error model: Marker 2 does
+  not load them.
 
 ### Out of scope in Indra
 
@@ -101,6 +112,12 @@ Marker never reaches these, so they are not ported:
 - `indra-ocr-native`: a compiled accelerator that gives the same results.
 
 ## Deliberate differences
+
+- **Escaped marks in the text of an image.** markdown2 hides `\*` in
+  `![a \* b](c)` behind a random name and forgets to put it back, so its output
+  has `md5-…` there. The port writes the character.
+- **Encoded e-mail addresses.** markdown2 encodes the characters of `<me@a.b>`
+  at random, differently in each run. The port always encodes them the same way.
 
 - **`strip_existing_ocr` works.** With the pinned pypdfium2, Python stops with
   `AttributeError: 'PdfImage' object has no attribute 'get_pos'` when it looks

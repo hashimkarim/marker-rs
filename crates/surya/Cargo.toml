@@ -1,0 +1,18 @@
+[package]
+name = "surya"
+description = "The client side of Surya OCR 0.24.1: starts or finds an inference server, asks it to read pages, and parses the answers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64.workspace = true
+imgops.workspace = true
+libc.workspace = true
+png.workspace = true
+pyext.workspace = true
+regex.workspace = true
+serde_json.workspace = true
+soup.workspace = true
+ureq.workspace = true

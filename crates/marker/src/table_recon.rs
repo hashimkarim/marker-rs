@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use pyext::{html_escape, is_digit, is_space, median, round_n, strip};
+use pyext::{html_escape, is_digit, is_space, median, pysum, round_n, strip};
 
 use crate::regex;
 
@@ -109,17 +109,6 @@ impl Grid {
         let single = occupied.iter().filter(|&&c| c == 1).count() as f64 / occupied.len().max(1) as f64;
         (purity + no_compound + fill + header + 2.0 * single) / 6.0
     }
-}
-
-/// `sum()` of floats, which compensates rounding errors since Python 3.12.
-pub(crate) fn pysum(values: impl IntoIterator<Item = f64>) -> f64 {
-    let (mut sum, mut lost) = (0.0f64, 0.0f64);
-    for x in values {
-        let t = sum + x;
-        lost += if sum.abs() >= x.abs() { (sum - t) + x } else { (x - t) + sum };
-        sum = t;
-    }
-    if lost != 0.0 && lost.is_finite() { sum + lost } else { sum }
 }
 
 fn append(cell: &mut String, text: &str) {

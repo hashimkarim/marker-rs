@@ -1,6 +1,8 @@
 //! Python behaviour that the port has to reproduce exactly.
 
 pub mod difflib;
+pub mod env;
+pub mod log;
 mod num;
 mod text;
 mod unicode_data;

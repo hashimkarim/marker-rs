@@ -202,11 +202,11 @@ fn without_images(mut value: Value) -> Value {
 
 fn document(path: &Path, mode: &str) -> Result<Value, Error> {
     use marker::converter::Converter;
-    use marker::ocr::{Indra, Models, NoSurya};
+    use marker::ocr::Models;
     use marker::renderers::{Format, Renderer};
     thread_local! {
         static MODELS: std::rc::Rc<Models> =
-            std::rc::Rc::new(Models { indra: Indra::new(Some(models())), surya: Box::new(NoSurya) });
+            std::rc::Rc::new(Models::new(Some(models())).unwrap());
     }
     let config = marker::config::Config::from_iter([("mode".to_owned(), json!(mode))]);
     let converter = Converter::new(config.clone(), MODELS.with(|m| m.clone()), Format::Markdown, None)?;
@@ -263,6 +263,8 @@ fn main() -> Result<(), Error> {
         "provider" => provider,
         "no_ocr" => |path: &Path| document(path, "no_ocr"),
         "fast" => |path: &Path| document(path, "fast"),
+        "balanced" => |path: &Path| document(path, "balanced"),
+        "vllm" => |path: &Path| document(path, "vllm"),
         _ => return Err(format!("unknown stage {stage}").into()),
     };
     let (input, output) = (Path::new(input), Path::new(output));

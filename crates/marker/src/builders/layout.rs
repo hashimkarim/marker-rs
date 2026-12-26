@@ -40,7 +40,7 @@ impl LayoutBuilder {
             let whole = |i: usize| {
                 let polygon = document.pages[i].block.polygon;
                 LayoutResult {
-                    boxes: vec![LayoutBox { polygon, label: label.clone(), count: 0 }],
+                    boxes: vec![LayoutBox { polygon, label: label.clone(), count: 0, confidence: 1.0 }],
                     ..empty(document, i)
                 }
             };
@@ -50,7 +50,7 @@ impl LayoutBuilder {
             pages.map(|i| empty(document, i)).collect()
         } else if is_vlm_mode(&self.mode) {
             let images: Vec<_> = document.pages.iter().map(|p| Rc::clone(&p.lowres_image)).collect();
-            models.surya.layout(&images)?
+            models.surya_layout(&images)?
         } else {
             let is_read_whole = |i: &usize| {
                 let has_text = !provider.page_lines(document.pages[*i].number()).is_empty();
@@ -120,7 +120,8 @@ fn add_blocks(document: &mut Document, i: usize, layout: LayoutResult) {
         };
         let polygon: Polygon = found.polygon.rescale(layout.size, size).fit_to(size);
         let mut block = Block::new(kind, polygon);
-        block.top_k = vec![(kind, 1.0)];
+        let confidence = if found.confidence == 0.0 { 1.0 } else { found.confidence };
+        block.top_k = vec![(kind, confidence)];
         block.layout_token_count = Some(found.count);
         let id = page.add(block);
         page.structure_mut().push(id);

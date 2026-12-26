@@ -112,21 +112,30 @@ pub fn split_ws(s: &str) -> impl Iterator<Item = &str> {
     s.split(is_space).filter(|part| !part.is_empty())
 }
 
-/// `s.splitlines()`
-pub fn split_lines(s: &str) -> Vec<&str> {
-    let ends = |c: char| matches!(c, '\n'..='\r' | '\x1c'..='\x1e' | '\u{85}' | '\u{2028}' | '\u{2029}');
+/// `s.splitlines(True)`
+pub fn split_lines_keep(s: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let mut rest = s;
-    while let Some(at) = rest.find(ends) {
-        out.push(&rest[..at]);
-        rest = &rest[at..];
-        let end = if rest.starts_with("\r\n") { 2 } else { rest.chars().next().unwrap().len_utf8() };
-        rest = &rest[end..];
+    while let Some(at) = rest.find(is_line_end) {
+        let end = if rest[at..].starts_with("\r\n") { 2 } else { rest[at..].chars().next().unwrap().len_utf8() };
+        let (line, after) = rest.split_at(at + end);
+        out.push(line);
+        rest = after;
     }
     if !rest.is_empty() {
         out.push(rest);
     }
     out
+}
+
+/// `s.splitlines()`
+pub fn split_lines(s: &str) -> Vec<&str> {
+    let without_end = |line: &'_ str| line.find(is_line_end).unwrap_or(line.len());
+    split_lines_keep(s).into_iter().map(|line| &line[..without_end(line)]).collect()
+}
+
+fn is_line_end(c: char) -> bool {
+    matches!(c, '\n'..='\r' | '\x1c'..='\x1e' | '\u{85}' | '\u{2028}' | '\u{2029}')
 }
 
 /// `len(s)`.
