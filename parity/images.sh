@@ -15,3 +15,5 @@ one() { # corpus-name script
 }
 one images make_images.py
 one odd-images make_odd_images.py --known "$here/odd-images.known"
+[[ -d $D/bench/avif ]] || "$here/get_avif.sh" "$D/bench/avif"
+one avif make_avif.py --known "$here/avif.known"

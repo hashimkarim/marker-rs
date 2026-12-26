@@ -1,0 +1,8 @@
+libavif_alpha_noispe.avif.json: Pillow refuses this broken file; the port reads it
+libavif_clap_irot_imir_non_essential.avif.json: Pillow refuses this broken file; the port reads it
+libavif_color_grid_alpha_grid_shared_tiles.avif.json: Pillow cannot read grids that share tiles; the port can
+libavif_color_grid_alpha_grid_tile_shared_in_dimg.avif.json: neither reads it, in other words
+libavif_pyramid_pymd.avif.json: Pillow refuses this file; the port reads its main image
+libavif_seine_sdr_gainmap_gammazero.avif.json: Pillow refuses the broken gain map; the port does not look at it
+libavif_sofa_grid1x5_420_dimg_repeat.avif.json: Pillow cannot read grids that repeat a tile; the port can
+libavif_supported_gainmap_writer_version_with_extra_bytes.avif.json: Pillow refuses the broken gain map; the port does not look at it

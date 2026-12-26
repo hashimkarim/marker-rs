@@ -65,6 +65,18 @@ Work in this order, finishing each with its comparison before the next:
 - In one profile of `fast`, ONNX Runtime was 47% of the time, so most of any
   speed gain has to come from the rest.
 
+## Accuracy
+
+`parity/score.sh` with olmOCR's own scorer on the 210-page sample, both sides
+on this machine:
+
+| Mode | Python | Rust |
+| --- | --- | --- |
+| `no_ocr` | 39.0 | 39.0 |
+| `fast` | 65.7 | 65.7 |
+
+Every suite has the same number of passed tests in both.
+
 ## Status
 
 | Component | State | Proof |
@@ -90,7 +102,7 @@ Work in this order, finishing each with its comparison before the next:
 | The same with a real server: `balanced` with llama.cpp's answers | done | `parity/surya.sh balanced real`: 10/10, 5/5 documents and 210/210 pages equal (one in a process of its own), tolerance 0, when both sides get the same answers |
 | Language model processors (table, table merge, form, complex region, image description, equation, handwriting, math block, section headers, page correction) and services (Gemini, Vertex, Claude, OpenAI, Azure, OpenRouter, Ollama) | done with made-up answers; no real service was used | `parity/llm.sh <service> <mode>`: a stand-in HTTP server answers both sides. Request bodies, schemas and headers come from the Python clients' real requests. `fast` with every service: 10/10 documents equal. `vllm` with Gemini, Vertex, Claude, OpenAI and OpenRouter: 210/210 pages equal; tolerance 0; the same questions |
 | Debug processor | done | `parity/stage.sh debug`: 2/2 documents and 210/210 pages equal in `blocks.json` and page images; the drawn text differs, see below |
-| Image files (`pictures`): PNG, JPEG, GIF, WebP, BMP, TIFF, ICO, PSD, JPEG 2000 in all of Pillow's colour modes; choice of the provider by content | done; AVIF not yet | `parity/images.sh`: 117/117 ordinary files equal at both resolutions; of 327 files in rare layouts 279 equal, 48 differ for the reasons in `parity/odd-images.known`. `parity/files.sh $MARKER_RS_DATA/bench/images no_ocr fast` and `CORPORA=images parity/surya.sh balanced made-up`: 117/117 equal, tolerance 0 |
+| Image files (`pictures`): PNG, JPEG, GIF, WebP, BMP, TIFF, ICO, PSD, JPEG 2000, AVIF in all of Pillow's colour modes; choice of the provider by content | done | `parity/images.sh`: 117/117 ordinary files equal at both resolutions; of 327 files in rare layouts 279 equal, 48 differ for the reasons in `parity/odd-images.known`; of 348 AVIF files (libavif's and AOM's public test files and 120 from Pillow) 340 equal, 8 broken ones differ for the reasons in `parity/avif.known`. `parity/files.sh $MARKER_RS_DATA/bench/images no_ocr fast` and `CORPORA=images parity/surya.sh balanced made-up`: 117/117 equal, tolerance 0 |
 | DOCX, PPTX, XLSX, EPUB to HTML (`office`: mammoth, python-pptx, openpyxl, ebooklib with libxml2's HTML repair, and Marker's providers) | done | `parity/files.sh <folder> html`: 292/292 DOCX, 210/210 PPTX, 45/45 XLSX and 46/46 EPUB files from the test suites of mammoth, python-docx, python-pptx, ebooklib, pandoc and Tika and the IDPF samples; 500/500 workbooks of `parity/make_sheets.py` and 2000/2000 books of `parity/make_books.py` with broken HTML; tolerance 0, images compared by their pixels |
 | HTML to PDF (WeasyPrint 63.1 with tinyhtml5, tinycss2, cssselect2, pydyf; `weasy`): HTML parser, styles, text shaping through Pango, layout, drawing, SVG, images, web fonts (WOFF, WOFF 2), links, bookmarks | done | `parity/files.sh <folder> dom layout pdf`: 720/720 real pages (package documentation), 1992/1992 pages of WeasyPrint's test suite (5 of them differ in `pdf`: attachments, see below), 292/292 DOCX, 210/210 PPTX, 45/45 XLSX files, 500/500 made-up workbooks, 2000/2000 made-up books and 38/38 pages with WOFF 2 fonts equal, tolerance 0. `parity/fonts.sh <folder>`: 1254067 glyphs in the embedded fonts have the same outlines, widths and characters |
 | DOCX, PPTX, XLSX, HTML to the final outputs | done | `parity/files.sh <folder> no_ocr`: 292/292 DOCX, 210/210 PPTX, 45/45 XLSX, 720/720 HTML files equal in every output, tolerance 0. `fast`: 50/50 HTML files and 83/100 DOCX and PPTX files equal; the other 17 are blank, where Python crashes, see below |
@@ -138,9 +150,10 @@ Marker never reaches these, so they are not ported:
   The port gives Python's result with one thread (`OMP_NUM_THREADS=1`), which
   the comparison uses.
 - **Some image files work that Python cannot read,** such as TIFF planes with
-  an extra channel, 4-bit BMP grays and big-endian BigTIFF; files that Pillow
+  an extra channel, 4-bit BMP grays, big-endian BigTIFF and AVIF files with a
+  broken gain map; files that Pillow
   decodes to noise are decoded right. TIFF with Zstandard or LZMA compression
-  is not supported. `parity/odd-images.known` lists every case.
+  is not supported. `parity/odd-images.known` and `parity/avif.known` list every case.
 - **Debug images are drawn.** Pillow stops with `raqm_layout() failed` when the
   text of a line ends in a newline, and so does Python with `--debug`. The port
   draws the image. Boxes are the same; the labels are drawn by another

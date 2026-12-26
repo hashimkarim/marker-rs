@@ -7,6 +7,9 @@ use crate::bytes::Reader;
 
 /// The orientation that Exif data in a file give, if Pillow finds them.
 pub fn exif_orientation(data: &[u8]) -> Option<u8> {
+    if data.get(4..8) == Some(b"ftyp") {
+        return crate::avif::orientation(data);
+    }
     let exif = exif(data)?;
     let tiff = exif.strip_prefix(b"Exif\0\0").unwrap_or(exif);
     let mut reader = Reader { data: tiff, at: 4, is_big: tiff.starts_with(b"MM") };

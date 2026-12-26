@@ -15,4 +15,5 @@ libwebp-sys.workspace = true
 mozjpeg-sys = { version = "2.2.3", default-features = false, features = ["unwinding"] }
 openjpeg-sys = "1"
 png.workspace = true
+rav1d = { version = "1.1", default-features = false, features = ["bitdepth_8", "bitdepth_16"] }
 weezl = "0.2"

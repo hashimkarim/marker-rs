@@ -3,6 +3,7 @@
 //!
 //! `parity/stage.sh images` compares every format with Pillow.
 
+mod avif;
 mod bmp;
 mod bytes;
 mod fax_lines;
@@ -196,9 +197,17 @@ pub fn open(data: &[u8]) -> Result<Picture> {
         webp::open(data)
     } else if is_tiff {
         tiff::open(data)
+    } else if is_avif(data) {
+        avif::open(data)
     } else {
         Err(Error::Unknown)
     }
+}
+
+/// Files with a general brand are only tried.
+fn is_avif(data: &[u8]) -> bool {
+    data.get(4..8) == Some(b"ftyp")
+        && [b"avif", b"avis", b"mif1", b"msf1"].iter().any(|brand| data.get(8..12) == Some(&brand[..]))
 }
 
 /// The name Pillow has for the format of a file (`Image.format`), as far as
@@ -224,6 +233,8 @@ pub fn format(data: &[u8]) -> Option<&'static str> {
         "WEBP"
     } else if is_tiff {
         "TIFF"
+    } else if is_avif(data) && avif::orientation(data).is_some() {
+        "AVIF"
     } else if starts(b"\xd7\xcd\xc6\x9a\0\0") {
         "WMF"
     } else if starts(b"\x01\0\0\0") && data.get(40..44) == Some(b" EMF") {
