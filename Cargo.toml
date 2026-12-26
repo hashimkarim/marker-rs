@@ -37,6 +37,7 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 ctrlc = { version = "3", features = ["termination"] }
 clap = { version = "4", features = ["derive", "string"] }
 pictures = { path = "crates/pictures" }
+office = { path = "crates/office" }
 pdftext = { path = "crates/pdftext" }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 

@@ -91,7 +91,8 @@ Work in this order, finishing each with its comparison before the next:
 | Language model processors (table, table merge, form, complex region, image description, equation, handwriting, math block, section headers, page correction) and services (Gemini, Vertex, Claude, OpenAI, Azure, OpenRouter, Ollama) | done with made-up answers; no real service was used | `parity/llm.sh <service> <mode>`: a stand-in HTTP server answers both sides. Request bodies, schemas and headers come from the Python clients' real requests. `fast` with every service: 10/10 documents equal. `vllm` with Gemini, Vertex, Claude, OpenAI and OpenRouter: 210/210 pages equal; tolerance 0; the same questions |
 | Debug processor | done | `parity/stage.sh debug`: 2/2 documents and 210/210 pages equal in `blocks.json` and page images; the drawn text differs, see below |
 | Image files (`pictures`): PNG, JPEG, GIF, WebP, BMP, TIFF, ICO, PSD, JPEG 2000 in all of Pillow's colour modes; choice of the provider by content | done; AVIF not yet | `parity/images.sh`: 117/117 ordinary files equal at both resolutions; of 327 files in rare layouts 279 equal, 48 differ for the reasons in `parity/odd-images.known`. `parity/files.sh $MARKER_RS_DATA/bench/images no_ocr fast` and `CORPORA=images parity/surya.sh balanced made-up`: 117/117 equal, tolerance 0 |
-| DOCX, PPTX, XLSX, HTML, EPUB | not started | |
+| DOCX, PPTX, XLSX, EPUB to HTML (`office`: mammoth, python-pptx, openpyxl, ebooklib with libxml2's HTML repair, and Marker's providers) | done | `parity/files.sh <folder> html`: 292/292 DOCX, 210/210 PPTX, 46/46 XLSX and 46/46 EPUB files from the test suites of mammoth, python-docx, python-pptx, ebooklib, pandoc and Tika and the IDPF samples; 500/500 workbooks of `parity/make_sheets.py` and 2000/2000 books of `parity/make_books.py` with broken HTML; tolerance 0, images compared by their pixels |
+| HTML to PDF (WeasyPrint) | not started | |
 | Table and OCR converters | done | `parity/stage.sh table`, `parity/stage.sh ocr` (`fast`), `parity/surya.sh table_balanced made-up`, `parity/surya.sh ocr_balanced made-up`: 5/5 documents and 210/210 pages equal in each, tolerance 0 |
 | Command lines: Click's rules, messages and help pages, the options of all classes, `ConfigParser` | done | `parity/calls.sh command`: 4000/4000 random command lines and 12/12 help pages equal |
 | `marker` and `marker_single`: files, folders, chunks of a batch, skipping, workers, skill, output files | done | `parity/commands.sh`: all 17 cases equal: every output file byte by byte, standard output, usage errors, exit codes |
@@ -168,3 +169,10 @@ Marker never reaches these, so they are not ported:
   unknown option is an error.
 - **The HTTP server** reports broken JSON with the same status and position but
   its own words. It converts up to 8 documents at a time.
+- **Array formulas in Excel files.** Python writes the address of an object
+  (`<openpyxl.worksheet.formula.ArrayFormula object at 0x…>`), a different one
+  in each run. The port writes the formula. Cells of data tables, where Python
+  does the same, stay empty.
+- **Parts of Excel files that are not used.** openpyxl checks styles, charts and
+  drawings strictly and refuses a file for a wrong value in them. The port reads
+  the cells.

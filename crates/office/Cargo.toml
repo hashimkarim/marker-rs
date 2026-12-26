@@ -1,0 +1,16 @@
+[package]
+name = "office"
+description = "Word, Excel, PowerPoint and EPUB files to HTML, as Marker's Python libraries convert them"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64.workspace = true
+imgops.workspace = true
+pictures.workspace = true
+pyext.workspace = true
+regex.workspace = true
+soup.workspace = true
+zip.workspace = true

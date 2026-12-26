@@ -324,6 +324,45 @@ def ocr_balanced(path):
     return document(path, mode="balanced", converter_cls="marker.converters.ocr.OCRConverter")
 
 
+def picture_sum(match):
+    import base64
+    import zlib
+    from io import BytesIO
+
+    from PIL import Image
+
+    data = base64.b64decode(match.group(1))
+    try:
+        found = image_sum(Image.open(BytesIO(data)).convert("RGB"))
+    except Exception:
+        found = zlib.crc32(data)
+    return ";" + json.dumps(found, separators=(",", ":"))
+
+
+@stage
+def html(path):
+    """The HTML that an office file or a book becomes, with checksums for
+    images."""
+    import re
+
+    import weasyprint
+    from marker.providers.registry import provider_from_ext
+
+    class Seen(BaseException):
+        pass
+
+    def see(string=None, **_):
+        raise Seen(string)
+
+    weasyprint.HTML = see
+    try:
+        provider_from_ext(str(path))(str(path))
+    except Seen as seen:
+        return {"html": re.sub(r";base64,([A-Za-z0-9+/=]+)", picture_sum, seen.args[0])}
+    except Exception as e:
+        return {"error": str(e.__cause__)}
+
+
 @stage
 def debug(path):
     """Every block with all its data, as the debug processor writes them."""

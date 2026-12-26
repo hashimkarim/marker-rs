@@ -154,6 +154,30 @@ fn images(path: &Path) -> Result<Value, Error> {
     }))
 }
 
+/// The HTML that an office file or a book becomes, with checksums for images.
+fn html(path: &Path) -> Result<Value, Error> {
+    let convert = match path.extension().and_then(|e| e.to_str()) {
+        Some("docx") => office::docx,
+        Some("pptx") => office::pptx,
+        Some("xlsx") => office::xlsx,
+        Some("epub") => office::epub,
+        other => return Err(format!("no office format: {other:?}").into()),
+    };
+    let html = convert(path)?;
+    let mut parts = html.split(";base64,");
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let end = part.find(|c: char| !c.is_ascii_alphanumeric() && !"+/=".contains(c)).unwrap_or(part.len());
+        let data = base64::Engine::decode(&base64::prelude::BASE64_STANDARD, &part[..end])?;
+        let sum = match pictures::open(&data) {
+            Ok(picture) => image_sum(&picture.pixels.to_rgb()),
+            Err(_) => json!(crc32(data)),
+        };
+        out += &format!(";{sum}{}", &part[end..]);
+    }
+    Ok(json!({"html": out}))
+}
+
 /// CRC-32 of bytes.
 fn crc32(bytes: impl IntoIterator<Item = u8>) -> u32 {
     let mut crc = !0u32;
@@ -363,6 +387,7 @@ fn main() -> Result<(), Error> {
         "indra" => indra,
         "provider" => provider,
         "images" => images,
+        "html" => html,
         "debug" => debug,
         "no_ocr" => |path: &Path| document(path, mode("no_ocr")),
         "fast" => |path: &Path| document(path, mode("fast")),

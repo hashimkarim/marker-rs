@@ -285,26 +285,6 @@ async fn marker_upload(State(server): State<Arc<Server>>, request: Request) -> R
     server.convert(values).await
 }
 
-/// `urllib.parse.unquote`
-fn unquote(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let hex = |i: usize| bytes.get(i).and_then(|b| (*b as char).to_digit(16));
-    let (mut out, mut i) = (Vec::new(), 0);
-    while i < bytes.len() {
-        match (bytes[i], hex(i + 1), hex(i + 2)) {
-            (b'%', Some(high), Some(low)) => {
-                out.push((high * 16 + low) as u8);
-                i += 3;
-            }
-            (byte, ..) => {
-                out.push(byte);
-                i += 1;
-            }
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
 async fn upload(State(server): State<Arc<Server>>, headers: HeaderMap, body: Bytes) -> Response {
     if body.len() > server.max_upload {
         let message = "Uploaded file exceeds maximum allowed size.";
@@ -312,7 +292,7 @@ async fn upload(State(server): State<Arc<Server>>, headers: HeaderMap, body: Byt
     }
     // Header bytes stand for Latin-1 letters.
     let name = headers.get("X-Filename").map(|v| v.as_bytes().iter().map(|b| *b as char).collect::<String>());
-    let name = unquote(&name.unwrap_or_else(|| "document.pdf".into()));
+    let name = pyext::unquote(&name.unwrap_or_else(|| "document.pdf".into()));
     let shared = server.clone();
     match server.work(move |_| shared.viewer.upload(&body, &name)).await {
         Ok(value) => reply(StatusCode::OK, &value),

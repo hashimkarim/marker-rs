@@ -44,3 +44,39 @@ pub fn set_difference_order(rest: &[usize], len: usize, other_len: usize) -> Vec
     }
     table.into_iter().flatten().collect()
 }
+
+/// `data.decode("utf-8")`, or the text of the exception.
+pub fn decode_utf8(data: &[u8]) -> Result<&str, String> {
+    std::str::from_utf8(data).map_err(|e| {
+        let at = e.valid_up_to();
+        let (len, why) = match e.error_len() {
+            None => (data.len() - at, "unexpected end of data"),
+            Some(1) if !matches!(data[at], 0xc2..=0xf4) => (1, "invalid start byte"),
+            Some(len) => (len, "invalid continuation byte"),
+        };
+        match len {
+            1 => format!("'utf-8' codec can't decode byte {:#04x} in position {at}: {why}", data[at]),
+            _ => format!("'utf-8' codec can't decode bytes in position {at}-{}: {why}", at + len - 1),
+        }
+    })
+}
+
+/// `urllib.parse.unquote`
+pub fn unquote(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let hex = |i: usize| bytes.get(i).and_then(|b| (*b as char).to_digit(16));
+    let (mut out, mut i) = (Vec::new(), 0);
+    while i < bytes.len() {
+        match (bytes[i], hex(i + 1), hex(i + 2)) {
+            (b'%', Some(high), Some(low)) => {
+                out.push((high * 16 + low) as u8);
+                i += 3;
+            }
+            (byte, ..) => {
+                out.push(byte);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}

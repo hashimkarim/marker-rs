@@ -196,3 +196,35 @@ pub fn open(data: &[u8]) -> Result<Picture> {
         Err(Error::Unknown)
     }
 }
+
+/// The name Pillow has for the format of a file (`Image.format`), as far as
+/// its first bytes tell.
+pub fn format(data: &[u8]) -> Option<&'static str> {
+    let starts = |s: &[u8]| data.starts_with(s);
+    let is_tiff = [b"II*\0", b"MM\0*", b"II+\0", b"MM\0+", b"MM*\0", b"II\0*"].iter().any(|s| starts(*s));
+    Some(if starts(b"BM") {
+        "BMP"
+    } else if starts(b"GIF87a") || starts(b"GIF89a") {
+        "GIF"
+    } else if starts(b"\xff\xd8\xff") {
+        if jpeg::open(data).is_ok_and(|p| p.frames > 1) { "MPO" } else { "JPEG" }
+    } else if starts(b"\x89PNG\r\n\x1a\n") {
+        "PNG"
+    } else if starts(b"\xff\x4f\xff\x51") || starts(b"\0\0\0\x0cjP  \r\n\x87\n") {
+        "JPEG2000"
+    } else if starts(b"\0\0\x01\0") {
+        "ICO"
+    } else if starts(b"8BPS") {
+        "PSD"
+    } else if starts(b"RIFF") && data.get(8..12) == Some(b"WEBP") {
+        "WEBP"
+    } else if is_tiff {
+        "TIFF"
+    } else if starts(b"\xd7\xcd\xc6\x9a\0\0") {
+        "WMF"
+    } else if starts(b"\x01\0\0\0") && data.get(40..44) == Some(b" EMF") {
+        "EMF"
+    } else {
+        return None;
+    })
+}
