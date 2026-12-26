@@ -175,6 +175,14 @@ fn render(page: &PdfPage, scale: f64) -> Result<Gray> {
     Ok(Gray::from_vec(w, h, pixels))
 }
 
+/// Whether the text of a page can be used as it is: it is really text, it is
+/// what the page shows, and it runs from left to right.
+pub fn has_good_text(page: &PdfPage) -> Result<bool> {
+    let check = render(page, 1.0)?;
+    let layer = read_text_layer(page, &check, Turn::default())?;
+    Ok(layer.distrust.is_none() && layer.stats.page_turn() == 0 && !layer.stats.is_vertical())
+}
+
 /// Reads PDF pages.
 pub struct Converter<'a> {
     pub ocr: &'a Ocr,

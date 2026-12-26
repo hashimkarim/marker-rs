@@ -22,10 +22,10 @@ mod textlayer;
 mod token;
 mod vocab;
 
-pub use document::{Converter, PdfFile};
-pub use layout::{Block, heads_plausible, join_lines, split_blocks, table_html, table_html_heads};
+pub use document::{Converter, PdfFile, has_good_text};
+pub use layout::{Block, heads_plausible, join_lines, split_blocks, table_html, table_html_heads, table_part, union};
 pub use ocr::{Layout, Ocr, Read, State, to_page};
-pub use order::{BLOCK_CLASSES, xycut_blocks};
+pub use order::{BLOCK_CLASSES, class_of, xycut_blocks};
 pub use page::{CELL_GAP, Line, Lines, Page, split_line};
 pub use table_rel::read_table;
 

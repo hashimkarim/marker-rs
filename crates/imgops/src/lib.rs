@@ -4,12 +4,14 @@
 
 mod components;
 mod ink;
+mod jpeg;
 mod morph;
 mod resize;
 mod warp;
 
 pub use components::{Component, connected_components};
 pub use ink::{ink, is_blank};
+pub use jpeg::encode_jpeg;
 pub use morph::{dilate, open, otsu_level};
 pub use resize::{resize_area, resize_linear, shrink_area, widen_linear_f32};
 pub use warp::{Border, Matrix, invert_affine, rotation_matrix, warp_affine};

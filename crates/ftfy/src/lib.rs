@@ -1,4 +1,4 @@
-//! `ftfy.fix_text` with its default settings.
+//! `ftfy.fix_text`.
 
 mod data;
 
@@ -12,8 +12,18 @@ use unicode_normalization::UnicodeNormalization;
 /// Segments are lines, or this many characters of a longer line.
 const MAX_SEGMENT: usize = 1_000_000;
 
-/// `fix_text`.
+/// `fix_text` with its default settings.
 pub fn fix_text(text: &str) -> String {
+    fix(text, false)
+}
+
+/// `fix_text(..., unescape_html=True)`: also replaces character references
+/// in what looks like HTML.
+pub fn fix_text_unescaped(text: &str) -> String {
+    fix(text, true)
+}
+
+fn fix(text: &str, always_unescape: bool) -> String {
     let mut out = String::with_capacity(text.len());
     // A `<` suggests HTML, whose references should stay as they are; that
     // holds for the rest of the text too.
@@ -24,7 +34,7 @@ pub fn fix_text(text: &str) -> String {
             let end = rest.char_indices().nth(MAX_SEGMENT).map_or(rest.len(), |(i, _)| i);
             let segment;
             (segment, rest) = rest.split_at(end);
-            unescape &= !segment.contains('<');
+            unescape &= always_unescape || !segment.contains('<');
             out += &fix_segment(segment, unescape);
         }
     }
