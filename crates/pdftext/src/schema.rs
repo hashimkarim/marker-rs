@@ -1,4 +1,4 @@
-use std::rc::Rc;
+use std::sync::Arc;
 
 use serde_json::{Value, json};
 
@@ -96,7 +96,7 @@ pub struct Char {
     pub bbox: Bbox,
     pub char: char,
     pub rotation: f64,
-    pub font: Rc<Font>,
+    pub font: Arc<Font>,
     pub char_idx: usize,
 }
 
@@ -104,7 +104,7 @@ pub struct Char {
 pub struct Span {
     pub bbox: Bbox,
     pub text: String,
-    pub font: Rc<Font>,
+    pub font: Arc<Font>,
     pub rotation: f64,
     pub char_start_idx: usize,
     pub char_end_idx: usize,

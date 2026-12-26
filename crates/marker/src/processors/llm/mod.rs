@@ -172,7 +172,7 @@ fn count_error(document: &mut Document, id: BlockId) {
 /// The high-resolution image of a block with a margin.
 fn image_of(document: &Document, id: BlockId, expansion: f64) -> Result<imgops::Rgb> {
     let image = document.block_image(id, true, [expansion; 2])?;
-    Ok(std::rc::Rc::unwrap_or_clone(image))
+    Ok(std::sync::Arc::unwrap_or_clone(image))
 }
 
 /// A block as the model sees it, with its box on a scale of 0 to 1000.

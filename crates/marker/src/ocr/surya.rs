@@ -1,6 +1,6 @@
 //! Surya's pages as Marker's.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use imgops::Rgb;
 use surya::Manager;
@@ -13,13 +13,13 @@ fn size(image: &Rgb) -> [f64; 2] {
     [image.w as f64, image.h as f64]
 }
 
-fn borrow(images: &[Rc<Rgb>]) -> Vec<&Rgb> {
-    images.iter().map(Rc::as_ref).collect()
+fn borrow(images: &[Arc<Rgb>]) -> Vec<&Rgb> {
+    images.iter().map(Arc::as_ref).collect()
 }
 
-pub fn layout(manager: &Manager, images: &[Rc<Rgb>]) -> Result<Vec<LayoutResult>> {
+pub fn layout(manager: &Manager, images: &[Arc<Rgb>]) -> Result<Vec<LayoutResult>> {
     let layouts = surya::layout(manager, &borrow(images))?;
-    let result = |(layout, image): (surya::Layout, &Rc<Rgb>)| LayoutResult {
+    let result = |(layout, image): (surya::Layout, &Arc<Rgb>)| LayoutResult {
         boxes: layout
             .boxes
             .into_iter()
@@ -38,7 +38,7 @@ pub fn layout(manager: &Manager, images: &[Rc<Rgb>]) -> Result<Vec<LayoutResult>
 
 pub fn read(
     manager: &Manager,
-    images: &[Rc<Rgb>],
+    images: &[Arc<Rgb>],
     layouts: Option<&[LayoutResult]>,
     full_page: bool,
 ) -> Result<Vec<PageResult>> {
@@ -57,7 +57,7 @@ pub fn read(
     };
     let layouts: Option<Vec<surya::Layout>> = layouts.map(|l| l.iter().map(to_surya).collect());
     let pages = surya::read(manager, &borrow(images), layouts.as_deref(), full_page)?;
-    let result = |(page, image): (surya::PageResult, &Rc<Rgb>)| PageResult {
+    let result = |(page, image): (surya::PageResult, &Arc<Rgb>)| PageResult {
         blocks: page
             .blocks
             .into_iter()

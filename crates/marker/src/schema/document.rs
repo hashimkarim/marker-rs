@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use imgops::Rgb;
 
@@ -24,6 +25,7 @@ pub struct Document {
     pub debug_data_path: Option<PathBuf>,
     /// Renders pages at high resolution when they are first needed.
     pub provider: Option<Rc<dyn Provider>>,
+    pub lowres_image_dpi: f64,
     pub highres_image_dpi: f64,
 }
 
@@ -138,21 +140,23 @@ impl Document {
     }
 
     /// The page's image, rendered now if it was not needed before.
-    pub fn page_image(&self, page: &Page, highres: bool) -> Result<Rc<Rgb>> {
-        if !highres {
-            return Ok(page.lowres_image.clone());
-        }
-        if let Some(image) = &*page.highres_image.borrow() {
+    pub fn page_image(&self, page: &Page, highres: bool) -> Result<Arc<Rgb>> {
+        let (image, dpi) = if highres {
+            (&page.highres_image, self.highres_image_dpi)
+        } else {
+            (&page.lowres_image, self.lowres_image_dpi)
+        };
+        if let Some(image) = image.get() {
             return Ok(image.clone());
         }
-        let provider = self.provider.as_ref().ok_or("the page has no high-resolution image")?;
-        let image = provider.images(&[page.number()], self.highres_image_dpi)?.remove(0);
-        Ok(page.highres_image.borrow_mut().insert(Rc::new(image)).clone())
+        let provider = self.provider.as_ref().ok_or("the page has no image")?;
+        let new = provider.images(&[page.number()], dpi)?.remove(0);
+        Ok(image.get_or_init(|| Arc::new(new)).clone())
     }
 
     /// The part of the page image a block covers. `expansion` grows it by a
     /// fraction of its size.
-    pub fn block_image(&self, id: BlockId, highres: bool, expansion: [f64; 2]) -> Result<Rc<Rgb>> {
+    pub fn block_image(&self, id: BlockId, highres: bool, expansion: [f64; 2]) -> Result<Arc<Rgb>> {
         let block = self.block(id);
         let own = if highres { &block.highres_image } else { &block.lowres_image };
         if let Some(image) = own {
@@ -164,6 +168,6 @@ impl Document {
         if expansion != [0.0, 0.0] {
             polygon = polygon.expand(expansion[0], expansion[1]);
         }
-        Ok(Rc::new(crate::util::crop(&image, polygon.bbox())))
+        Ok(Arc::new(crate::util::crop(&image, polygon.bbox())))
     }
 }

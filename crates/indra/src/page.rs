@@ -343,7 +343,7 @@ impl Ocr {
         let letters = || read.iter().flat_map(|r| r.text.chars()).filter(|&c| is_alpha(c));
         let n_rtl = letters().filter(|&c| is_rtl(c)).count();
         let rtl = n_rtl > letters().count() - n_rtl;
-        state.page_rtl = rtl;
+        state.page_rtl = Some(rtl);
         let width = size.0 as f64;
         // reading order and markdown work on a right-to-left page mirrored
         let geo = |boxes: &[Box5]| -> Vec<Box5> {

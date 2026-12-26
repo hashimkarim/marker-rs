@@ -4,7 +4,7 @@
 use imgops::{Gray, Image, resize_area, resize_linear, widen_linear_f32};
 
 use crate::Box5;
-use crate::session::Tensor;
+use crate::session::{Tensor, allowed};
 
 pub type Ink = Image<f32>;
 
@@ -111,7 +111,7 @@ pub fn crop_lines(
 
 /// `[f(0), f(1), ..., f(n - 1)]`, computed on up to `threads` threads.
 pub fn parallel<T: Send>(n: usize, threads: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
-    let threads = threads.min(n);
+    let threads = allowed(threads).min(n);
     if threads <= 1 {
         return (0..n).map(f).collect();
     }

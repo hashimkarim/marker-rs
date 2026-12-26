@@ -1,5 +1,3 @@
-use std::rc::Rc;
-
 use pyext::pairwise_sum;
 
 use crate::log;
@@ -49,7 +47,7 @@ impl LayoutBuilder {
             // Reading the whole page finds its blocks again.
             pages.map(|i| empty(document, i)).collect()
         } else if is_vlm_mode(&self.mode) {
-            let images: Vec<_> = document.pages.iter().map(|p| Rc::clone(&p.lowres_image)).collect();
+            let images: Vec<_> = document.pages.iter().filter_map(|p| p.lowres_image.get().cloned()).collect();
             models.surya_layout(&images)?
         } else {
             let is_read_whole = |i: &usize| {

@@ -46,7 +46,7 @@ struct Paper {
 
 impl Paper {
     fn of(page: &Page) -> Self {
-        let image = &page.lowres_image;
+        let image = page.lowres();
         Paper { gray: Gray::from_vec(image.w, image.h, rgb_to_gray(image.data.as_flattened())) }
     }
 
@@ -74,20 +74,25 @@ impl LineBuilder {
 
     pub fn build(&self, document: &mut Document, provider: &dyn Provider) -> Result<()> {
         let scores = self.choose_methods(document, provider)?;
-        for page in &mut document.pages {
-            if page.block.method != Some(Method::PdfText) {
-                continue;
-            }
-            let lines = provider.page_lines(page.number());
-            if lines.is_empty() {
-                continue;
+        let input: Vec<(&Page, &[ProviderLine])> =
+            document.pages.iter().map(|p| (p, provider.page_lines(p.number()))).collect();
+        let visible = |i: usize| {
+            let (page, lines) = input[i];
+            if page.block.method != Some(Method::PdfText) || lines.is_empty() {
+                return None;
             }
             // Lines without ink are invisible text, or have a wrong box.
             let paper = Paper::of(page);
             let mut visible: Vec<ProviderLine> =
                 lines.iter().filter(|l| !paper.is_blank(page, &l.line)).cloned().collect();
             visible.iter_mut().for_each(|l| l.line.method = Some(Method::PdfText));
-            page.merge_blocks(visible, Method::PdfText, self.keep_chars);
+            Some(visible)
+        };
+        let visible = cores::each(input.len(), 2, |_| Ok::<_, crate::Error>(()), |(), i| Ok(visible(i)))?;
+        for (page, visible) in document.pages.iter_mut().zip(visible) {
+            if let Some(visible) = visible {
+                page.merge_blocks(visible, Method::PdfText, self.keep_chars);
+            }
         }
         if self.use_pdftext_reading_order {
             order_by_text(document);

@@ -1,12 +1,10 @@
 //! Finds inline math in lines that MathRec does not read whole, from the image.
 
-use std::path::Path;
-
 use crate::Box5;
 use crate::Result;
 use crate::lines::{Ink, PAD_X, line_batches, pad_batch};
 use crate::math::read_json;
-use crate::session::{Input, Session};
+use crate::session::{Folder, Input, Session};
 
 pub struct SpanTagger {
     session: Session,
@@ -20,15 +18,16 @@ pub struct SpanTagger {
 }
 
 impl SpanTagger {
-    pub fn load(dir: &Path, threads: usize) -> Result<Option<SpanTagger>> {
-        let (model, meta) = (dir.join("math_span_img.onnx"), dir.join("math_span_img.json"));
-        if !model.exists() || !meta.exists() {
+    pub fn load(models: &Folder) -> Result<Option<SpanTagger>> {
+        let meta = models.dir.join("math_span_img.json");
+        if !meta.exists() {
             return Ok(None);
         }
+        let Some(session) = models.optional("math_span_img.onnx")? else { return Ok(None) };
         let meta = read_json(&meta)?;
         let size = |key: &str, default: u64| meta[key].as_u64().unwrap_or(default) as usize;
         Ok(Some(SpanTagger {
-            session: Session::load(&model, threads)?,
+            session,
             height: size("height", 32),
             stride: size("stride", 4),
             threshold: meta["threshold"].as_f64().unwrap_or(0.5) as f32,

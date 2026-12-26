@@ -405,6 +405,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
 
 [[package]]
+name = "cores"
+version = "2.2.1"
+
+[[package]]
 name = "crc32fast"
 version = "1.5.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -903,6 +907,7 @@ dependencies = [
 name = "indra"
 version = "1.3.1"
 dependencies = [
+ "cores",
  "imgops",
  "ort",
  "pdfium",
@@ -1039,6 +1044,7 @@ version = "2.2.1"
 dependencies = [
  "ab_glyph",
  "base64 0.22.1",
+ "cores",
  "ftfy",
  "imgops",
  "indra",
@@ -1064,6 +1070,7 @@ version = "2.2.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
+ "cores",
  "ctrlc",
  "fancy-regex",
  "imgops",
@@ -1400,6 +1407,7 @@ name = "pdftext"
 version = "0.7.1"
 dependencies = [
  "clap",
+ "cores",
  "pdfium",
  "pyext",
  "serde_json",

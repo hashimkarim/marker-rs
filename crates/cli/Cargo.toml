@@ -27,6 +27,7 @@ name = "marker_gui"
 path = "src/bin/marker_gui.rs"
 
 [dependencies]
+cores.workspace = true
 axum.workspace = true
 base64.workspace = true
 ctrlc.workspace = true

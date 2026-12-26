@@ -9,6 +9,7 @@ license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
+cores = { path = "crates/cores" }
 pdfium = { path = "crates/pdfium" }
 imgops = { path = "crates/imgops" }
 pyext = { path = "crates/pyext" }

@@ -27,6 +27,7 @@ pub use layout::{Block, heads_plausible, join_lines, split_blocks, table_html, t
 pub use ocr::{Layout, Ocr, Read, State, to_page};
 pub use order::{BLOCK_CLASSES, class_of, xycut_blocks};
 pub use page::{CELL_GAP, Line, Lines, Page, split_line};
+pub use session::with_threads;
 pub use table_rel::read_table;
 
 /// x0, y0, x1, y1, score

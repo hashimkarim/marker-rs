@@ -14,7 +14,7 @@ use crate::lm::LanguageModel;
 use crate::math::{MATH_MIN_CONF, MathReader, read_json};
 use crate::math_text::{Reading, has_math, latin_line};
 use crate::order;
-use crate::session::{Input, Session, Tensor};
+use crate::session::{Folder, Input, Session, Tensor};
 use crate::span_img::{SpanTagger, crop_origin};
 use crate::table_rel::TableModels;
 use crate::table_verify::TableVerifier;
@@ -45,8 +45,8 @@ pub struct Read {
 /// What a page's reading leaves for its assembly, and one page for the next.
 #[derive(Default)]
 pub struct State {
-    /// the last assembled page reads right to left
-    pub page_rtl: bool,
+    /// whether the last assembled page reads right to left
+    pub page_rtl: Option<bool>,
     /// lines that MathRec's reading replaced, by that reading
     pub accepted: HashMap<String, (Read, Reading)>,
 }
@@ -181,15 +181,20 @@ impl Ocr {
         let number = |key: &str| meta[key].as_f64();
         let need = |key: &str| number(key).ok_or_else(|| format!("meta.json: no {key}"));
         let text = |key: &str| meta[key].as_str().ok_or_else(|| format!("meta.json: no {key}"));
-        let session = |name: &str| Session::load(&dir.join(name), threads);
-        let optional = |name: &str| Session::optional(&dir.join(name), threads);
+        let int8 = dir.join("rec.int8.onnx").exists();
+        let models = Folder::load(dir, threads, |name| match name {
+            "rec.onnx" => !int8,
+            "math_span.onnx" => false, // the tagger of images replaces it
+            _ => math || !name.starts_with("math"),
+        })?;
+        let session = |name: &str| models.session(name);
+        let optional = |name: &str| models.optional(name);
         let enabled = |name: &str| std::env::var(name).as_deref() != Ok("0");
 
         let language = |file: &str, group: &str| {
             let path = dir.join(file);
             path.exists().then(|| LanguageModel::new(path, &meta["lm_params"][group]))
         };
-        let int8 = dir.join("rec.int8.onnx").exists();
         let rec = Recognizer {
             session: session(if int8 { "rec.int8.onnx" } else { "rec.onnx" })?,
             vocab: Vocab::from_json(text("vocab")?)?,
@@ -253,9 +258,9 @@ impl Ocr {
             order,
             thumbs,
             orient: optional("orient.onnx")?,
-            math: math.then(|| MathReader::load(dir, threads)).transpose()?,
-            span_tagger: if math { SpanTagger::load(dir, threads)? } else { None },
-            tables: if enabled("INDRA_TSR") { TableModels::load(dir, threads, &meta)? } else { None },
+            math: math.then(|| MathReader::load(&models)).transpose()?,
+            span_tagger: if math { SpanTagger::load(&models)? } else { None },
+            tables: if enabled("INDRA_TSR") { TableModels::load(&models, &meta)? } else { None },
             verifiers,
             rotated_lines: std::env::var("INDRA_ROT_GATE").as_deref() == Ok("1"),
             column_classifier: optional("rotcls.onnx")?,

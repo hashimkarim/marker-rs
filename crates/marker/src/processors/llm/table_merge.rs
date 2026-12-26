@@ -1,4 +1,4 @@
-use std::rc::Rc;
+use std::sync::Arc;
 
 use imgops::Rgb;
 use serde_json::Value;
@@ -128,7 +128,7 @@ struct MergeJob<'a> {
     i: usize,
 }
 
-fn low_image(document: &Document, id: BlockId) -> Result<Rc<Rgb>> {
+fn low_image(document: &Document, id: BlockId) -> Result<Arc<Rgb>> {
     document.block_image(id, false, [0.0; 2])
 }
 
@@ -154,7 +154,7 @@ impl Job for MergeJob<'_> {
         }
         let prompt = self.config.table_merge_prompt.replace("{{table1}}", &html_of(document, self.start));
         let prompt = prompt.replace("{{table2}}", &html_of(document, table));
-        let images = [self.start, table].map(|id| low_image(document, id).map(Rc::unwrap_or_clone));
+        let images = [self.start, table].map(|id| low_image(document, id).map(Arc::unwrap_or_clone));
         let images = images.into_iter().collect::<Result<_>>()?;
         Ok(Some((table, Question { prompt, images, schema: Schema("MergeSchema") })))
     }
@@ -170,7 +170,7 @@ fn join(document: &mut Document, first: BlockId, second: BlockId, direction: &st
         }
         let Some(html) = join_html(a, b) else { return Ok(false) };
         document.block_mut(first).html = Some(html);
-        document.block_mut(first).lowres_image = Some(Rc::new(joined));
+        document.block_mut(first).lowres_image = Some(Arc::new(joined));
         let second = document.block_mut(second);
         second.html = None;
         second.structure = Some(Vec::new());
@@ -200,7 +200,7 @@ fn join(document: &mut Document, first: BlockId, second: BlockId, direction: &st
     document.block_mut(second).structure = Some(Vec::new());
     let first = document.block_mut(first);
     first.structure = Some(ids);
-    first.lowres_image = Some(Rc::new(joined));
+    first.lowres_image = Some(Arc::new(joined));
     Ok(true)
 }
 

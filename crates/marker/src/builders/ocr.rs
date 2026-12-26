@@ -1,4 +1,4 @@
-use std::rc::Rc;
+use std::sync::Arc;
 
 use imgops::Rgb;
 use pyext::strip;
@@ -29,7 +29,7 @@ settings! {
 /// What to read: images, the boxes on each, and the blocks they stand for.
 #[derive(Default)]
 struct Requests {
-    images: Vec<Rc<Rgb>>,
+    images: Vec<Arc<Rgb>>,
     layouts: Vec<LayoutResult>,
     blocks: Vec<Vec<BlockId>>,
 }

@@ -4,7 +4,7 @@ mod html;
 mod json;
 pub mod markdownify;
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use imgops::Rgb;
 use serde_json::{Value, json};
@@ -96,7 +96,7 @@ pub struct Rendered {
     /// The structured formats as a value.
     pub value: Option<Value>,
     /// The pictures of Markdown and HTML by file name.
-    pub images: Vec<(String, Rc<Rgb>)>,
+    pub images: Vec<(String, Arc<Rgb>)>,
     pub metadata: Value,
 }
 
@@ -134,7 +134,7 @@ impl Renderer {
         }
     }
 
-    fn image(&self, document: &Document, id: BlockId) -> Result<Rc<Rgb>> {
+    fn image(&self, document: &Document, id: BlockId) -> Result<Arc<Rgb>> {
         document.block_image(id, self.settings.image_extraction_mode == "highres", [0.0; 2])
     }
 }

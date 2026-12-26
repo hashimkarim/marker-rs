@@ -1,10 +1,8 @@
 //! Indra as Marker uses it: layout for pages with text, whole pages, single
 //! regions, and tables from text.
 
-use std::cell::RefCell;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use imgops::{Gray, Rgb, rgb_to_l};
 use indra::{BLOCK_CLASSES, Box5, Ocr, State};
@@ -30,7 +28,7 @@ pub struct Indra {
     dir: Option<PathBuf>,
     ocr: Arc<OnceLock<Ocr>>,
     /// What one page leaves for the next, which clones do not share.
-    state: RefCell<State>,
+    state: Mutex<State>,
 }
 
 /// Where the text of a page came from.
@@ -137,14 +135,18 @@ impl Pieces {
 
 impl Clone for Indra {
     fn clone(&self) -> Self {
-        Indra { dir: self.dir.clone(), ocr: self.ocr.clone(), state: RefCell::default() }
+        Indra { dir: self.dir.clone(), ocr: self.ocr.clone(), state: Mutex::default() }
     }
 }
 
 impl Indra {
     /// `dir` holds the models; without it they are looked up when needed.
     pub fn new(dir: Option<PathBuf>) -> Self {
-        Indra { dir, ocr: Arc::default(), state: RefCell::default() }
+        Indra { dir, ocr: Arc::default(), state: Mutex::default() }
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn ocr(&self) -> Result<&Ocr> {
@@ -164,25 +166,46 @@ impl Indra {
         provider: &dyn Provider,
         extract_images: bool,
     ) -> Result<Vec<LayoutResult>> {
-        pages
-            .iter()
-            .map(|&i| {
-                let page = &document.pages[i];
-                let lines = provider.page_lines(page.number());
-                let regions = if lines.is_empty() {
-                    self.image_layout(page)?
-                } else {
-                    self.text_layout(page, lines, extract_images)?
-                };
-                let boxes = regions.into_iter().map(|r| LayoutBox {
-                    polygon: Polygon::from_bbox(r.bbox),
-                    label: r.label.to_owned(),
-                    count: 0,
-                    confidence: 1.0,
-                });
-                Ok(LayoutResult { boxes: boxes.collect(), size: page.block.polygon.size(), error: false })
-            })
-            .collect()
+        let ocr = self.ocr()?;
+        let input: Vec<(&Page, &[ProviderLine])> =
+            pages.iter().map(|&i| &document.pages[i]).map(|p| (p, provider.page_lines(p.number()))).collect();
+        let layout = |i: usize| {
+            let (page, lines) = input[i];
+            let mut state = State::default();
+            let regions = if lines.is_empty() {
+                Self::image_layout(ocr, &mut state, page)?
+            } else {
+                Self::text_layout(ocr, page, lines, extract_images)?
+            };
+            let boxes = regions.into_iter().map(|r| LayoutBox {
+                polygon: Polygon::from_bbox(r.bbox),
+                label: r.label.to_owned(),
+                count: 0,
+                confidence: 1.0,
+            });
+            let size = page.block.polygon.size();
+            Ok((state, LayoutResult { boxes: boxes.collect(), size, error: false }))
+        };
+        self.each_page(input.len(), || Ok(()), |(), i| layout(i))
+    }
+
+    /// `f` for each page, on several threads, each with its share of the
+    /// cores. What the last page leaves behind is kept.
+    fn each_page<S, T: Send>(
+        &self,
+        n: usize,
+        start: impl Fn() -> Result<S> + Sync,
+        f: impl Fn(&S, usize) -> Result<(State, T)> + Sync,
+    ) -> Result<Vec<T>> {
+        let start = |cores: usize| Ok::<_, crate::Error>((cores, start()?));
+        let done = cores::each(n, 1, start, |(cores, own), i| {
+            let (state, out) = indra::with_threads(*cores, || f(own, i))?;
+            Ok((state.page_rtl, out))
+        })?;
+        if let Some(rtl) = done.iter().rev().find_map(|d| d.0) {
+            self.state().page_rtl = Some(rtl);
+        }
+        Ok(done.into_iter().map(|d| d.1).collect())
     }
 
     /// Whole points of width and height, at least 1.
@@ -190,11 +213,11 @@ impl Indra {
         page.block.polygon.size().map(|v| v.round_ties_even().max(1.0))
     }
 
-    fn image_layout(&self, page: &Page) -> Result<Vec<Region>> {
+    fn image_layout(ocr: &Ocr, state: &mut State, page: &Page) -> Result<Vec<Region>> {
         let [w, h] = Self::page_size(page);
-        let gray = gray_of(&page.lowres_image);
+        let gray = gray_of(page.lowres());
         let (sx, sy) = (w / gray.w.max(1) as f64, h / gray.h.max(1) as f64);
-        let read = self.ocr()?.read_page(&mut self.state.borrow_mut(), &gray, false, false)?;
+        let read = ocr.read_page(state, &gray, false, false)?;
         let region = |b: indra::Block| Region {
             label: surya_label(b.label),
             bbox: [b.bbox[0] * sx, b.bbox[1] * sy, b.bbox[2] * sx, b.bbox[3] * sy].map(|v| round_n(v, 1)),
@@ -203,8 +226,7 @@ impl Indra {
         Ok(read.blocks.into_iter().map(region).collect())
     }
 
-    fn text_layout(&self, page: &Page, lines: &[ProviderLine], extract_images: bool) -> Result<Vec<Region>> {
-        let ocr = self.ocr()?;
+    fn text_layout(ocr: &Ocr, page: &Page, lines: &[ProviderLine], extract_images: bool) -> Result<Vec<Region>> {
         let [w, h] = Self::page_size(page);
         let mut pieces = Pieces::of(lines, &vec![false; lines.len()]);
         let heights: Vec<f32> = pieces.boxes.iter().map(|b| (b[3] - b[1]).max(1.0)).collect();
@@ -259,7 +281,7 @@ impl Indra {
             None => {}
         }
         if lines.len() < 15 || extract_images {
-            self.add_text_in_images(page, [w, h], lines.len(), &pieces.boxes, &mut regions)?;
+            Self::add_text_in_images(ocr, page, [w, h], lines.len(), &pieces.boxes, &mut regions)?;
         }
         make_figures(&mut regions, h);
         Ok(regions)
@@ -268,17 +290,17 @@ impl Indra {
     /// Adds blocks for text that the page shows but does not contain: a scan
     /// with a stamp on it, or a table that is a picture.
     fn add_text_in_images(
-        &self,
+        ocr: &Ocr,
         page: &Page,
         [w, h]: [f64; 2],
         lines: usize,
         known: &[Box5],
         regions: &mut Vec<Region>,
     ) -> Result<()> {
-        let gray = gray_of(&page.lowres_image);
+        let gray = gray_of(page.lowres());
         let (sx, sy) = ((w / gray.w.max(1) as f64) as f32, (h / gray.h.max(1) as f64) as f32);
         // The published detector finds no pictures, so only text is left.
-        let found = self.ocr()?.detect(&gray)?.boxes;
+        let found = ocr.detect(&gray)?.boxes;
         let least = if lines < 15 { 2 } else { 5 };
         let wide = |b: &Box5| [b[0], b[1], b[2], b[3]].map(f64::from);
         let known: Vec<[f64; 4]> = known.iter().map(wide).collect();
@@ -304,31 +326,32 @@ impl Indra {
     /// Reads pages of a PDF, from their text where it is good.
     pub fn read_pdf(&self, path: &Path, pages: &[usize], force_ocr: bool) -> Result<Vec<(PageResult, Source)>> {
         let ocr = self.ocr()?;
-        let lib = &pdfium::Lib::shared()?;
-        let doc = lib.open(path, None)?;
-        let file = indra::PdfFile { lib, path, doc: &doc };
         let converter = indra::Converter { ocr, dpi: 192.0, force_ocr, table_heads: false };
-        let mut state = self.state.borrow_mut();
-        pages
-            .iter()
-            .map(|&i| {
-                let page = doc.page(i)?;
-                let scale = converter.page_scale(&page);
-                let size = [page.width(), page.height()].map(|v| (v as f64 * scale).max(1.0));
-                let read = converter.page(&mut state, &file, i);
-                let source = match read.source {
-                    "text" => Source::Text,
-                    "hybrid" => Source::Hybrid,
-                    _ => Source::Image,
-                };
-                Ok((page_result(&read, size), source))
-            })
-            .collect()
+        // PDFium must not run on two threads at once, so each has its own.
+        let open = || {
+            let lib = pdfium::Lib::shared()?;
+            let doc = lib.open(path, None)?;
+            Ok((lib, doc))
+        };
+        self.each_page(pages.len(), open, |(lib, doc), i| {
+            let file = indra::PdfFile { lib, path, doc };
+            let page = doc.page(pages[i])?;
+            let scale = converter.page_scale(&page);
+            let size = [page.width(), page.height()].map(|v| (v as f64 * scale).max(1.0));
+            let mut state = State::default();
+            let read = converter.page(&mut state, &file, pages[i]);
+            let source = match read.source {
+                "text" => Source::Text,
+                "hybrid" => Source::Hybrid,
+                _ => Source::Image,
+            };
+            Ok((state, (page_result(&read, size), source)))
+        })
     }
 
     fn read_whole(&self, image: &Rgb) -> Result<PageResult> {
         let gray = gray_of(image);
-        let read = self.ocr()?.read_page(&mut self.state.borrow_mut(), &gray, true, false)?;
+        let read = self.ocr()?.read_page(&mut self.state(), &gray, true, false)?;
         Ok(page_result(&read, [gray.w as f64, gray.h as f64]))
     }
 
@@ -361,7 +384,7 @@ impl Indra {
     fn read_crop(&self, crop: &Gray, label: &str) -> Result<String> {
         const PAD: usize = 12;
         let ocr = self.ocr()?;
-        let state = &mut *self.state.borrow_mut();
+        let state = &mut *self.state();
         let mut padded = Gray::new(crop.w + 2 * PAD, crop.h + 2 * PAD, 255);
         for y in 0..crop.h {
             padded.row_mut(y + PAD)[PAD..PAD + crop.w].copy_from_slice(crop.row(y));
@@ -433,7 +456,8 @@ impl Indra {
     ) -> Result<String> {
         if let Some(models) = ocr.tables.as_ref().filter(|_| boxes.len() >= 2) {
             let lines: Vec<_> = boxes.iter().zip(read).map(|(b, r)| (*b, r.tokens.as_slice())).collect();
-            let html = indra::read_table(models, gray, &lines, ocr.vocab(), state.page_rtl).ok().flatten();
+            let html =
+                indra::read_table(models, gray, &lines, ocr.vocab(), state.page_rtl == Some(true)).ok().flatten();
             if let Some((html, at)) = html.and_then(|h| h.find("<table").map(|at| (h, at))) {
                 let (title, table) = html.split_at(at);
                 return Ok(match strip(title) {
@@ -445,7 +469,7 @@ impl Indra {
         }
         let mut cells: Vec<(Box5, String)> = Vec::new();
         for (b, r) in boxes.iter().zip(read) {
-            for p in indra::split_line(b, &r.tokens, indra::CELL_GAP, &[], ocr.vocab(), state.page_rtl) {
+            for p in indra::split_line(b, &r.tokens, indra::CELL_GAP, &[], ocr.vocab(), state.page_rtl == Some(true)) {
                 let text = strip(&p.text);
                 if !text.is_empty() {
                     cells.push((p.b, text.to_owned()));
@@ -498,12 +522,12 @@ impl Indra {
     /// `full_page` the layouts are for the pages that cannot be read whole.
     pub fn read(
         &self,
-        images: &[Rc<Rgb>],
+        images: &[Arc<Rgb>],
         layouts: Option<&[LayoutResult]>,
         full_page: bool,
     ) -> Result<Vec<PageResult>> {
         let boxes = |i: usize| layouts.and_then(|l| l.get(i)).map(|l| l.boxes.as_slice());
-        let read = |(i, image): (usize, &Rc<Rgb>)| {
+        let read = |(i, image): (usize, &Arc<Rgb>)| {
             if full_page {
                 let page = self.read_whole(image)?;
                 return Ok(match boxes(i) {

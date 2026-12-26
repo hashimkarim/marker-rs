@@ -1,7 +1,6 @@
 //! Table structure from word relations: a model gives, for every pair of words
 //! of a table, whether they share a cell, a row or a column.
 
-use std::path::Path;
 use std::sync::LazyLock;
 
 use imgops::{Gray, Image, resize_area, resize_linear};
@@ -15,7 +14,7 @@ use unicode_normalization::UnicodeNormalization;
 
 use crate::layout::union;
 use crate::order::{cluster, heights};
-use crate::session::{Input, Session, Tensor};
+use crate::session::{Folder, Input, Session, Tensor};
 use crate::token::{Token, decode, is_blank, unspliced};
 use crate::vocab::Vocab;
 use crate::{Box5, Result};
@@ -36,8 +35,8 @@ pub struct TableModels {
 }
 
 impl TableModels {
-    pub fn load(dir: &Path, threads: usize, meta: &Value) -> Result<Option<TableModels>> {
-        let Some(relations) = Session::optional(&dir.join("tsr_rel.onnx"), threads)? else { return Ok(None) };
+    pub fn load(models: &Folder, meta: &Value) -> Result<Option<TableModels>> {
+        let Some(relations) = models.optional("tsr_rel.onnx")? else { return Ok(None) };
         let features = relations.inputs.iter().find(|i| i.0 == "feat").and_then(|i| i.1.last().copied());
         if features != Some(N_FEATURES as i64) || !relations.has_input("wid") {
             return Err("tsr_rel.onnx: only a model with split features and word ids is supported".into());
@@ -48,8 +47,8 @@ impl TableModels {
         Ok(Some(TableModels {
             n_vocab: relations.metadata_n_vocab,
             relations,
-            split: Session::optional(&dir.join("tsr_split.onnx"), threads)?,
-            refine: Session::optional(&dir.join("tsr_refine.onnx"), threads)?,
+            split: models.optional("tsr_split.onnx")?,
+            refine: models.optional("tsr_refine.onnx")?,
             for_layers: meta["tsr_rel_layer"].as_bool().unwrap_or(true),
         }))
     }

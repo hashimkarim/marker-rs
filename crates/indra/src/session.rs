@@ -1,13 +1,15 @@
 //! ONNX Runtime sessions with the options the reference uses.
 
-use std::path::Path;
-use std::sync::{Mutex, OnceLock};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use ort::environment::Environment;
 use ort::ep::CPU;
 use ort::session::Session as OrtSession;
 use ort::session::builder::GraphOptimizationLevel;
-use ort::value::{Tensor as OrtTensor, ValueType};
+use ort::value::{TensorRef, ValueType};
 
 use crate::Result;
 
@@ -95,14 +97,39 @@ impl Outputs {
     }
 }
 
+/// A model. ONNX Runtime does not promise that one session can run on several
+/// threads at once, so a second thread that needs the model loads its own copy.
 pub struct Session {
-    inner: Mutex<OrtSession>,
+    path: PathBuf,
+    threads: usize,
+    /// The loaded copies that no thread is using.
+    idle: Mutex<Vec<Instance>>,
     pub inputs: Vec<(String, Vec<i64>)>,
     pub metadata_n_vocab: usize,
 }
 
-impl Session {
-    pub fn load(path: &Path, threads: usize) -> Result<Session> {
+struct Instance {
+    session: OrtSession,
+    threads: usize,
+}
+
+thread_local!(static MOST_THREADS: Cell<usize> = const { Cell::new(usize::MAX) });
+
+/// The threads to use for work that may use `threads` of them.
+pub fn allowed(threads: usize) -> usize {
+    threads.min(MOST_THREADS.get())
+}
+
+/// Runs `f` with at most `threads` threads for the models and the images.
+pub fn with_threads<T>(threads: usize, f: impl FnOnce() -> T) -> T {
+    let before = MOST_THREADS.replace(threads);
+    let out = f();
+    MOST_THREADS.set(before);
+    out
+}
+
+impl Instance {
+    fn load(path: &Path, threads: usize) -> Result<Instance> {
         // a process has one environment
         static ENVIRONMENT: OnceLock<std::result::Result<Environment, String>> = OnceLock::new();
         let environment = ENVIRONMENT
@@ -116,6 +143,9 @@ impl Session {
                 .map_err(ort::Error::<()>::from)?
                 .with_intra_threads(threads)
                 .map_err(ort::Error::<()>::from)?
+                // threads that wait would cost several times the work itself
+                .with_intra_op_spinning(false)
+                .map_err(ort::Error::<()>::from)?
                 .with_inter_threads(1)
                 .map_err(ort::Error::<()>::from)?
                 .with_optimization_level(GraphOptimizationLevel::All)
@@ -123,6 +153,58 @@ impl Session {
                 .commit_from_file(path)
         })()
         .map_err(|e: ort::Error| format!("{}: {e}", path.display()))?;
+        Ok(Instance { session, threads })
+    }
+}
+
+/// The models of a folder while they are loaded.
+pub struct Folder<'a> {
+    pub dir: &'a Path,
+    threads: usize,
+    loaded: RefCell<HashMap<String, Result<Instance>>>,
+}
+
+impl<'a> Folder<'a> {
+    /// Loads the wanted models, several at a time.
+    pub fn load(dir: &'a Path, threads: usize, wanted: impl Fn(&str) -> bool) -> Result<Folder<'a>> {
+        let mut files: Vec<(u64, String)> = Vec::new();
+        for entry in std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))? {
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.ends_with(".onnx") && wanted(&name) {
+                files.push((std::fs::metadata(entry.path())?.len(), name));
+            }
+        }
+        // a large model must not be the last to start
+        files.sort_by(|a, b| b.cmp(a));
+        let loaded = cores::each(
+            files.len(),
+            1,
+            |_| Ok::<_, crate::Error>(()),
+            |(), i| Ok(Instance::load(&dir.join(&files[i].1), allowed(threads))),
+        )?;
+        let loaded = files.into_iter().map(|f| f.1).zip(loaded).collect();
+        Ok(Folder { dir, threads, loaded: RefCell::new(loaded) })
+    }
+
+    pub fn session(&self, name: &str) -> Result<Session> {
+        let path = self.dir.join(name);
+        let loaded = self.loaded.borrow_mut().remove(name);
+        Session::new(
+            path.clone(),
+            self.threads,
+            loaded.unwrap_or_else(|| Instance::load(&path, allowed(self.threads)))?,
+        )
+    }
+
+    pub fn optional(&self, name: &str) -> Result<Option<Session>> {
+        self.dir.join(name).exists().then(|| self.session(name)).transpose()
+    }
+}
+
+impl Session {
+    fn new(path: PathBuf, threads: usize, instance: Instance) -> Result<Session> {
+        let session = &instance.session;
         let inputs = session
             .inputs()
             .iter()
@@ -135,11 +217,20 @@ impl Session {
             })
             .collect();
         let metadata_n_vocab = session.metadata()?.custom("n_vocab").and_then(|v| v.parse().ok()).unwrap_or(0);
-        Ok(Session { inner: Mutex::new(session), inputs, metadata_n_vocab })
+        Ok(Session { path, threads, idle: Mutex::new(vec![instance]), inputs, metadata_n_vocab })
     }
 
-    pub fn optional(path: &Path, threads: usize) -> Result<Option<Session>> {
-        path.exists().then(|| Session::load(path, threads)).transpose()
+    /// A copy that uses as many threads as this thread may, or a loaded one
+    /// that uses more.
+    fn instance(&self) -> Result<Instance> {
+        let threads = allowed(self.threads);
+        let mut idle = self.idle.lock().unwrap_or_else(PoisonError::into_inner);
+        let best = idle.iter().enumerate().filter(|(_, c)| c.threads >= threads).min_by_key(|(_, c)| c.threads);
+        if let Some((at, _)) = best {
+            return Ok(idle.swap_remove(at));
+        }
+        drop(idle);
+        Instance::load(&self.path, threads)
     }
 
     pub fn has_input(&self, name: &str) -> bool {
@@ -154,14 +245,14 @@ impl Session {
                 continue;
             }
             let value = match value {
-                Input::F32(t) => OrtTensor::from_array((t.shape.clone(), t.data.clone()))?.into_dyn().into(),
-                Input::I64(t) => OrtTensor::from_array((t.shape.clone(), t.data.clone()))?.into_dyn().into(),
-                Input::Bool(t) => OrtTensor::from_array((t.shape.clone(), t.data.clone()))?.into_dyn().into(),
+                Input::F32(t) => TensorRef::from_array_view((t.shape.clone(), &t.data[..]))?.into_dyn().into(),
+                Input::I64(t) => TensorRef::from_array_view((t.shape.clone(), &t.data[..]))?.into_dyn().into(),
+                Input::Bool(t) => TensorRef::from_array_view((t.shape.clone(), &t.data[..]))?.into_dyn().into(),
             };
             feed.push((name, value));
         }
-        let mut session = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        let outputs = session.run(feed)?;
+        let mut instance = self.instance()?;
+        let outputs = instance.session.run(feed)?;
         let mut out = Vec::with_capacity(outputs.len());
         for (_, value) in outputs.iter() {
             out.push(if let Ok((shape, data)) = value.try_extract_tensor::<f32>() {
@@ -173,6 +264,8 @@ impl Session {
                 Output::Bool(tensor(shape, data))
             });
         }
+        drop(outputs);
+        self.idle.lock().unwrap_or_else(PoisonError::into_inner).push(instance);
         Ok(Outputs(out))
     }
 }

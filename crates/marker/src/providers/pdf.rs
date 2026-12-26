@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
+use std::sync::Arc;
 
 use imgops::Rgb;
 use pdfium::{Document, Lib, PAGEOBJ_IMAGE, PAGEOBJ_TEXT};
@@ -38,7 +38,7 @@ pub struct PdfFile {
     bboxes: HashMap<usize, Polygon>,
     lines: HashMap<usize, Vec<ProviderLine>>,
     refs: HashMap<usize, Vec<pdftext::Reference>>,
-    pdftext_pages: HashMap<usize, Rc<pdftext::Page>>,
+    pdftext_pages: HashMap<usize, Arc<pdftext::Page>>,
     /// The file, if it goes when this goes.
     _temporary: Option<TempPath>,
 }
@@ -120,7 +120,7 @@ impl PdfFile {
                 self.refs.insert(number, page.refs.clone());
             }
             if self.settings.cache_pdftext_pages {
-                self.pdftext_pages.insert(number, Rc::new(page));
+                self.pdftext_pages.insert(number, Arc::new(page));
             }
         }
         Ok(())
@@ -252,17 +252,16 @@ impl Provider for PdfFile {
     }
 
     fn images(&self, pages: &[usize], dpi: f64) -> Result<Vec<Rgb>> {
-        let doc = open(&self.path, self.settings.flatten_pdf)?;
-        let render = |&number: &usize| {
-            let mut page = doc.page(number)?;
+        let render = |doc: &Document, i: usize| {
+            let mut page = doc.page(pages[i])?;
             if self.settings.flatten_pdf {
                 page.flatten()?;
-                page = doc.page(number)?;
+                page = doc.page(pages[i])?;
             }
             let bitmap = page.render(dpi / 72.0, false)?;
             Ok(Rgb::from_vec(bitmap.width, bitmap.height, bitmap.rgb.as_chunks::<3>().0.to_vec()))
         };
-        pages.iter().map(render).collect()
+        cores::each(pages.len(), 2, |_| open(&self.path, self.settings.flatten_pdf), render)
     }
 
     fn page_bbox(&self, page: usize) -> Polygon {
@@ -277,7 +276,7 @@ impl Provider for PdfFile {
         self.refs.get(&page).map_or(&[], Vec::as_slice)
     }
 
-    fn pdftext_page(&self, page: usize) -> Option<Rc<pdftext::Page>> {
+    fn pdftext_page(&self, page: usize) -> Option<Arc<pdftext::Page>> {
         self.pdftext_pages.get(&page).cloned()
     }
 

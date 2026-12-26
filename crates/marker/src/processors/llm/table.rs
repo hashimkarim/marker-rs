@@ -1,5 +1,5 @@
 use std::collections::BTreeSet;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use imgops::Rgb;
 use pyext::strip;
@@ -57,7 +57,7 @@ enum Work {
     /// A table that has only HTML.
     Html {
         html: String,
-        image: Rc<Rgb>,
+        image: Arc<Rgb>,
         tries: usize,
     },
     /// A table with cells, some rows at a time.

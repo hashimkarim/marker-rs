@@ -1,5 +1,5 @@
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::schema::Font;
 use pdfium::{Error, Result, TextPage};
@@ -15,7 +15,7 @@ pub struct PageChars {
     pub rotations: Vec<f64>,
     pub boxes: Vec<[f64; 4]>,
     pub font_ids: Vec<usize>,
-    pub fonts: Vec<Rc<Font>>,
+    pub fonts: Vec<Arc<Font>>,
     pub char_indices: Vec<usize>,
 }
 
@@ -62,7 +62,7 @@ pub fn get_chars(
             _ => {
                 let key = (name.to_vec(), flags, size.to_bits(), weight);
                 let id = *font_ids.entry(key.clone()).or_insert_with(|| {
-                    out.fonts.push(Rc::new(Font {
+                    out.fonts.push(Arc::new(Font {
                         name: String::from_utf8_lossy(name).into_owned(),
                         flags,
                         size,

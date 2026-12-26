@@ -1,5 +1,5 @@
-use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::{Arc, OnceLock};
 
 use super::{LayoutBuilder, LineBuilder, OcrBuilder};
 use crate::ocr::{Models, is_vlm_mode};
@@ -34,8 +34,10 @@ impl DocumentBuilder {
         after: &mut impl FnMut(&str, &Document),
     ) -> Result<Document> {
         let disable_ocr = self.disable_ocr || self.mode == "no_ocr";
-        let mut document = self.pages(provider.clone())?;
-        if !disable_ocr && layout.force_layout_block.is_none() && ocr.reads_pdf_with_indra(&*provider) {
+        // Indra renders the pages itself.
+        let reads_pdf = !disable_ocr && layout.force_layout_block.is_none() && ocr.reads_pdf_with_indra(&*provider);
+        let mut document = self.pages(provider.clone(), !reads_pdf)?;
+        if reads_pdf {
             after("LayoutBuilder", &document);
             ocr.read_pdf(&mut document, &*provider, models)?;
             return Ok(document);
@@ -50,12 +52,14 @@ impl DocumentBuilder {
         Ok(document)
     }
 
-    /// The pages without blocks, with an image to find the layout on.
-    fn pages(&self, provider: Rc<dyn Provider>) -> Result<Document> {
+    /// The pages without blocks, if wanted with an image to find the layout on.
+    fn pages(&self, provider: Rc<dyn Provider>, with_images: bool) -> Result<Document> {
         let numbers = provider.page_range();
-        let images = provider.images(numbers, self.lowres_image_dpi)?;
-        let pages = numbers.iter().zip(images).map(|(&number, image)| {
-            let mut page = Page::new(number, provider.page_bbox(number), Rc::new(image));
+        let images = if with_images { provider.images(numbers, self.lowres_image_dpi)? } else { Vec::new() };
+        let mut images = images.into_iter();
+        let pages = numbers.iter().map(|&number| {
+            let mut page = Page::new(number, provider.page_bbox(number));
+            page.lowres_image = images.next().map(|i| OnceLock::from(Arc::new(i))).unwrap_or_default();
             page.refs = provider.page_refs(number).to_vec();
             page.pdftext_page = provider.pdftext_page(number);
             page
@@ -65,6 +69,7 @@ impl DocumentBuilder {
             pages: pages.collect(),
             table_of_contents: None,
             debug_data_path: None,
+            lowres_image_dpi: self.lowres_image_dpi,
             highres_image_dpi: self.highres_image_dpi,
             provider: Some(provider.clone()),
         })
@@ -79,13 +84,13 @@ impl DocumentBuilder {
                 || page.children.iter().any(|b| self.highres_block_types.contains(&b.kind()))
         };
         let pages: Vec<&Page> =
-            document.pages.iter().filter(|p| p.highres_image.borrow().is_none()).filter(needs).collect();
+            document.pages.iter().filter(|p| p.highres_image.get().is_none()).filter(needs).collect();
         if pages.is_empty() {
             return Ok(());
         }
         let numbers: Vec<usize> = pages.iter().map(|p| p.number()).collect();
         for (page, image) in pages.iter().zip(provider.images(&numbers, self.highres_image_dpi)?) {
-            RefCell::replace(&page.highres_image, Some(Rc::new(image)));
+            page.highres_image.get_or_init(|| Arc::new(image));
         }
         Ok(())
     }

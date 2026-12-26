@@ -73,7 +73,11 @@ impl Job for PageJob<'_> {
         let blocks: Vec<Value> = page.structure().iter().map(|id| block_json(document, *id)).collect();
         let prompt = PROMPT.replace("{{page_json}}", &pyjson::dumps(&blocks.into(), None));
         let prompt = prompt.replace("{{format_tags}}", TAGS).replace("{{user_prompt}}", self.wish);
-        let question = Question { prompt, images: vec![(*page.lowres_image).clone()], schema: Schema("PageSchema") };
+        let question = Question {
+            prompt,
+            images: vec![(*document.page_image(page, false)?).clone()],
+            schema: Schema("PageSchema"),
+        };
         Ok(Some((page.block.id, question)))
     }
 }

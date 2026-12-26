@@ -1,5 +1,5 @@
 use std::fmt;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use imgops::Rgb;
 
@@ -171,8 +171,8 @@ pub struct Block {
     /// The layout model's estimate of the tokens needed to read this block.
     pub layout_token_count: Option<usize>,
     pub metadata: Option<BlockMetadata>,
-    pub lowres_image: Option<Rc<Rgb>>,
-    pub highres_image: Option<Rc<Rgb>>,
+    pub lowres_image: Option<Arc<Rgb>>,
+    pub highres_image: Option<Arc<Rgb>>,
     /// Replaced by another block.
     pub removed: bool,
     /// The block's HTML, when a model or processor wrote it.

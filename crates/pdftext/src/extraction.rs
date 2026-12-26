@@ -56,7 +56,13 @@ fn get_pages(path: &Path, options: &Options, need_chars: bool) -> Result<Vec<Pag
             format!("Invalid page number(s) [{}]; document has {count} pages (0-indexed).", invalid.join(", "));
         return Err(Error { message, code: None });
     }
-    range.iter().map(|&i| get_page(&doc, i, options.flatten_pdf, options.quote_loosebox, need_chars)).collect()
+    drop(doc);
+    cores::each(
+        range.len(),
+        4,
+        |_| load(path, options.flatten_pdf, options.password.as_deref()),
+        |doc, i| get_page(doc, range[i], options.flatten_pdf, options.quote_loosebox, need_chars),
+    )
 }
 
 /// Structured text of the selected pages.

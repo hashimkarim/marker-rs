@@ -7,7 +7,6 @@ pub mod models;
 mod surya;
 
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::sync::Arc;
 
 use imgops::Rgb;
@@ -60,7 +59,7 @@ impl Models {
         Ok(Models { indra: Indra::new(indra_dir), surya: Arc::new(surya) })
     }
 
-    pub fn surya_layout(&self, images: &[Rc<Rgb>]) -> Result<Vec<LayoutResult>> {
+    pub fn surya_layout(&self, images: &[Arc<Rgb>]) -> Result<Vec<LayoutResult>> {
         surya::layout(&self.surya, images)
     }
 
@@ -69,7 +68,7 @@ impl Models {
     pub fn read(
         &self,
         reader: Reader,
-        images: &[Rc<Rgb>],
+        images: &[Arc<Rgb>],
         layouts: Option<&[LayoutResult]>,
         full_page: bool,
         may_fall_back: bool,

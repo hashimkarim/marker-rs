@@ -1,6 +1,5 @@
-use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
+use std::sync::{Arc, OnceLock};
 
 use imgops::Rgb;
 
@@ -36,14 +35,14 @@ pub struct Page {
     pub refs: Vec<pdftext::Reference>,
     pub ocr_errors_detected: bool,
     /// The page as the text extractor saw it, for reading table cells.
-    pub pdftext_page: Option<Rc<pdftext::Page>>,
-    pub lowres_image: Rc<Rgb>,
-    /// Rendered when first needed.
-    pub highres_image: RefCell<Option<Rc<Rgb>>>,
+    pub pdftext_page: Option<Arc<pdftext::Page>>,
+    /// Rendered when first needed, like the next.
+    pub lowres_image: OnceLock<Arc<Rgb>>,
+    pub highres_image: OnceLock<Arc<Rgb>>,
 }
 
 impl Page {
-    pub fn new(page: usize, polygon: Polygon, lowres_image: Rc<Rgb>) -> Self {
+    pub fn new(page: usize, polygon: Polygon) -> Self {
         let mut block = Block::new(BlockType::Page, polygon);
         block.id.page = page;
         Page {
@@ -52,9 +51,14 @@ impl Page {
             refs: Vec::new(),
             ocr_errors_detected: false,
             pdftext_page: None,
-            lowres_image,
-            highres_image: RefCell::default(),
+            lowres_image: OnceLock::new(),
+            highres_image: OnceLock::new(),
         }
+    }
+
+    /// The image to find the layout on, which `DocumentBuilder` rendered.
+    pub fn lowres(&self) -> &Rgb {
+        self.lowres_image.get().expect("the layout is found on pages with an image")
     }
 
     /// The page number in the source document.

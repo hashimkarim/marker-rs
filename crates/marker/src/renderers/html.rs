@@ -1,6 +1,6 @@
 //! The HTML of a whole document, and Markdown from it.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use imgops::Rgb;
 use regex::Regex;
@@ -14,7 +14,7 @@ use crate::{Result, regex};
 regex!(CONTENT_REF, "<content-ref src='([^']*)'></content-ref>");
 
 /// Pictures by file name.
-pub(super) type Images = Vec<(String, Rc<Rgb>)>;
+pub(super) type Images = Vec<(String, Arc<Rgb>)>;
 
 /// Replaces every `<content-ref>` by what `fill` gives for its id, or keeps it
 /// for `None`.

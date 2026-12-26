@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use crate::lines::{Ink, crop_lines, line_batches, pad_batch, width_batches};
 use crate::math_text::{AcceptHead, Reading, accept, detokenize, gate_features};
-use crate::session::{Input, Outputs, Session, Tensor};
+use crate::session::{Folder, Input, Outputs, Session, Tensor};
 use crate::{Box5, Result};
 
 const MATH_MIN: f32 = 0.5;
@@ -81,8 +81,9 @@ fn next(out: &mut Outputs, from: usize, layers: usize) -> Cache {
 }
 
 impl MathReader {
-    pub fn load(dir: &Path, threads: usize) -> Result<MathReader> {
-        let session = |name: &str| Session::load(&dir.join(name), threads);
+    pub fn load(models: &Folder) -> Result<MathReader> {
+        let dir = models.dir;
+        let session = |name: &str| models.session(name);
         let meta = read_json(&dir.join("math_meta.json"))?;
         let config = |key: &str| {
             meta["config"][key].as_u64().map(|v| v as usize).ok_or_else(|| format!("math_meta.json: no {key}"))

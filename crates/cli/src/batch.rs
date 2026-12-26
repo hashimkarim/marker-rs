@@ -16,7 +16,8 @@ use serde_json::{Value, json};
 use crate::click::UsageError;
 use crate::config::{Values, base_name, converter, is_set, needs, output_folder, text};
 
-/// Marks a process as a worker, which gets its files on standard input.
+/// Marks a process as a worker, which gets its files on standard input. The
+/// value is the number of cores it may use.
 const WORKER: &str = "MARKER_BATCH_WORKER";
 
 /// The workers that run now.
@@ -57,29 +58,10 @@ fn name(path: &Path) -> String {
     path.file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
 
-/// The processor cores, without those that hyper-threading adds.
-fn physical_cores() -> Option<usize> {
-    #[cfg(target_os = "macos")]
-    {
-        let output = Command::new("sysctl").args(["-n", "hw.physicalcpu"]).output().ok()?;
-        String::from_utf8_lossy(&output.stdout).trim().parse().ok()
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let mut cores = std::collections::HashSet::new();
-        for entry in std::fs::read_dir("/sys/devices/system/cpu").ok()?.flatten() {
-            let topology = entry.path().join("topology");
-            let list = std::fs::read(topology.join("core_cpus_list"));
-            cores.extend(list.or_else(|_| std::fs::read(topology.join("thread_siblings_list"))));
-        }
-        Some(cores.len()).filter(|n| *n > 0)
-    }
-}
-
 /// How many files to convert at a time. More would not help a server that
 /// answers `parallel` questions at a time.
 fn worker_count(parallel: Option<usize>) -> usize {
-    let cores = physical_cores().unwrap_or(4).saturating_sub(2).max(1);
+    let cores = cores::physical().unwrap_or(4).saturating_sub(2).max(1);
     parallel.map_or(cores, |p| cores.min((p as f64 * 1.5).ceil() as usize))
 }
 
@@ -121,6 +103,7 @@ fn convert(file: &Path, base: Option<&Path>, values: &Values, models: &Rc<Models
 /// The part of a worker: the first line has the settings, each other one a
 /// file; each file is answered with a line.
 fn work() -> Result<()> {
+    cores::limit(std::env::var(WORKER)?.parse()?);
     let mut lines = std::io::stdin().lock().lines();
     let job: Value = serde_json::from_str(&lines.next().ok_or("no settings")??)?;
     let values = job["values"].as_object().ok_or("no settings")?;
@@ -147,9 +130,10 @@ struct Worker {
 }
 
 impl Worker {
-    fn start(job: &str) -> Result<Self> {
+    fn start(job: &str, cores: usize) -> Result<Self> {
         let mut command = Command::new(std::env::current_exe()?);
-        let mut process = command.env(WORKER, "1").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?;
+        let mut process =
+            command.env(WORKER, cores.to_string()).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?;
         WORKERS.lock().unwrap_or_else(PoisonError::into_inner).push(process.id());
         let mut input = process.stdin.take().ok_or("no input")?;
         let output = BufReader::new(process.stdout.take().ok_or("no output")?);
@@ -187,13 +171,13 @@ impl Drop for Worker {
 
 /// Converts files until none is left. A worker that crashes only fails the
 /// file it had.
-fn drive(job: &str, files: &[PathBuf], next: &AtomicUsize, most: usize, done: &mpsc::Sender<Status>) {
+fn drive(job: &str, cores: usize, files: &[PathBuf], next: &AtomicUsize, most: usize, done: &mpsc::Sender<Status>) {
     let mut worker: Option<Worker> = None;
     while let Some(file) = files.get(next.fetch_add(1, Ordering::Relaxed)) {
         worker.take_if(|w| w.files >= most);
         let mut run = || {
             if worker.is_none() {
-                worker = Some(Worker::start(job)?);
+                worker = Some(Worker::start(job, cores)?);
             }
             worker.as_mut().ok_or("no worker")?.convert(file)
         };
@@ -334,13 +318,14 @@ pub fn run(folder: Option<String>, mut values: Values) -> Result<()> {
         files.iter().for_each(|file| tally.add(convert(file, base, &values, &models)));
     } else {
         let job = json!({"values": values, "base": base}).to_string();
+        let cores = (cores::allowed() / workers).max(1);
         let next = AtomicUsize::new(0);
         let (sender, done) = mpsc::channel();
         std::thread::scope(|scope| {
             for sender in std::iter::repeat_n(sender, workers) {
                 scope.spawn(|| {
                     let sender = sender;
-                    drive(&job, &files, &next, most, &sender);
+                    drive(&job, cores, &files, &next, most, &sender);
                 });
             }
             done.iter().for_each(|status| tally.add(status));

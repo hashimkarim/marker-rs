@@ -1,4 +1,4 @@
-use std::rc::Rc;
+use std::sync::Arc;
 
 use pyext::strip;
 use soup::Soup;
@@ -50,17 +50,24 @@ impl Processor for TableProcessor {
         let mut stats = Stats::default();
         let reader = Reader::select(&self.mode, &self.ocr_backend);
         let remakes = self.mode == "balanced" && reader == Reader::Surya && self.min_recon_score.is_some();
+        let (done, open): (Vec<_>, Vec<_>) =
+            tables.iter().enumerate().flat_map(|(i, ids)| ids.iter().map(move |id| (i, *id))).partition(|&(i, id)| {
+                let block = document.pages[i].block(id);
+                block.html().is_some() && !(remakes && block.method == Some(Method::PdfText))
+            });
+        stats.read += done.len();
+        let (pages, indra) = (&document.pages, &context.models.indra);
+        let from_text = cores::each(open.len(), 2, Ok::<_, crate::Error>, |&cores, t| {
+            let (i, id) = open[t];
+            indra::with_threads(cores, || self.read_from_text(&pages[i], id, indra))
+        })?;
         let mut left = Vec::new();
-        for (i, id) in tables.iter().enumerate().flat_map(|(i, ids)| ids.iter().map(move |id| (i, *id))) {
-            let page = &document.pages[i];
-            let block = page.block(id);
-            if block.html().is_some() && !(remakes && block.method == Some(Method::PdfText)) {
-                stats.read += 1;
-            } else if let Some(html) = self.read_from_text(page, id, &context.models.indra)? {
-                set_html(document, id, html, Method::PdfText);
+        for (table, html) in open.into_iter().zip(from_text) {
+            if let Some(html) = html {
+                set_html(document, table.1, html, Method::PdfText);
                 stats.from_text += 1;
             } else {
-                left.push((i, id));
+                left.push(table);
             }
         }
         if !left.is_empty() && !self.disable_ocr && self.mode != "no_ocr" {
@@ -159,7 +166,7 @@ impl TableProcessor {
             let count = block.layout_token_count.unwrap_or(0).max(self.ocr_table_token_floor);
             let whole = LayoutBox::of_block(id.kind, Polygon::from_bbox([0.0, 0.0, size[0], size[1]]), count);
             layouts.push(LayoutResult { boxes: vec![whole], size, error: false });
-            images.push(Rc::new(image));
+            images.push(Arc::new(image));
         }
         let ask = |reader, may_fall_back| context.models.read(reader, &images, Some(&layouts), false, may_fall_back);
         let has_html = tables.iter().all(|(_, id)| document.block(*id).html().is_some());

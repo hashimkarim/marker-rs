@@ -8,6 +8,7 @@ use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use imgops::Rgb;
 use pictures::Kind;
@@ -41,7 +42,7 @@ pub trait Provider {
     fn page_refs(&self, page: usize) -> &[pdftext::Reference];
 
     /// The page as the text extractor saw it.
-    fn pdftext_page(&self, _page: usize) -> Option<Rc<pdftext::Page>> {
+    fn pdftext_page(&self, _page: usize) -> Option<Arc<pdftext::Page>> {
         None
     }
 
