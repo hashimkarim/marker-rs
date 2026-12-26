@@ -182,6 +182,9 @@ fn block_state(block: &marker::schema::Block) -> Value {
     set("list_indent_level", block.list_indent_level > 0, json!(block.list_indent_level));
     set("code", block.code.is_some(), json!(block.code));
     set("has_superscript", block.span.as_ref().is_some_and(|s| s.has_superscript), json!(true));
+    set("description", block.description.is_some(), json!(block.description));
+    let llm = block.metadata.as_ref().map_or([0; 3], |m| [m.llm_request_count, m.llm_error_count, m.llm_tokens_used]);
+    set("llm", llm != [0; 3], json!(llm));
     set("ref", !block.reference.is_empty(), json!(block.reference));
     out
 }
@@ -200,19 +203,74 @@ fn without_images(mut value: Value) -> Value {
     value
 }
 
-fn document(path: &Path, mode: &str) -> Result<Value, Error> {
-    use marker::converter::Converter;
+/// Gives every second table cells in place of its HTML, which this version of
+/// Marker never does itself, though its steps still handle such tables.
+fn make_cells(document: &mut marker::schema::Document) {
+    use marker::schema::{Block, BlockType, Polygon};
+    let tables = document.all_contained(Some(&[BlockType::Table, BlockType::Form, BlockType::TableOfContents]));
+    for (i, id) in tables.into_iter().enumerate().filter(|(i, _)| i % 2 == 1) {
+        let block = document.block(id);
+        let html = block.html.clone().unwrap_or_default();
+        let Ok(cells) = marker::processors::llm::parse_table(&html, block.polygon) else { continue };
+        if cells.is_empty() {
+            continue;
+        }
+        let [x0, y0, x1, y1] = block.polygon.bbox();
+        let rows = cells.iter().map(|(c, _)| c.row_id + c.rowspan).max().unwrap() as f64;
+        let columns = cells.iter().map(|(c, _)| c.col_id + c.colspan).max().unwrap() as f64;
+        let mut ids = Vec::new();
+        for (cell, _) in cells {
+            let (row, column) = (cell.row_id as f64, cell.col_id as f64);
+            let bbox = if i % 4 == 1 {
+                let (w, h) = ((x1 - x0) / columns, (y1 - y0) / rows);
+                [x0 + column * w, y0 + row * h, x0 + (column + 1.0) * w, y0 + (row + 1.0) * h]
+            } else {
+                let (w, h) = ((x1 - x0) / rows / 4.0, (y1 - y0) / columns);
+                let column = if i % 8 == 3 { columns - 1.0 - column } else { column };
+                [x0 + row * w, y0 + column * h, x0 + (row + 1.0) * w, y0 + (column + 1.0) * h]
+            };
+            let mut new = Block::new(BlockType::TableCell, Polygon::from_bbox(bbox));
+            new.cell = Some(Box::new(cell));
+            ids.push(document.page_mut(id.page).add(new));
+        }
+        let block = document.block_mut(id);
+        block.html = None;
+        block.structure = Some(ids);
+    }
+}
+
+/// The settings for the comparison of steps with language models.
+fn llm_config() -> marker::config::Config {
+    let text = std::env::var("LLM_CONFIG").expect("LLM_CONFIG (see parity/llm.sh)");
+    serde_json::from_str(&text).expect("LLM_CONFIG is a JSON object")
+}
+
+fn mode(name: &str) -> marker::config::Config {
+    [("mode".to_owned(), json!(name))].into_iter().collect()
+}
+
+fn document(path: &Path, config: marker::config::Config) -> Result<Value, Error> {
+    use marker::converter::{Converter, PROCESSORS};
     use marker::ocr::Models;
     use marker::renderers::{Format, Renderer};
     thread_local! {
         static MODELS: std::rc::Rc<Models> =
             std::rc::Rc::new(Models::new(Some(models())).unwrap());
     }
-    let config = marker::config::Config::from_iter([("mode".to_owned(), json!(mode))]);
-    let converter = Converter::new(config.clone(), MODELS.with(|m| m.clone()), Format::Markdown, None)?;
+    let service = config.get("llm_service").and_then(Value::as_str).map(str::to_owned);
+    let part = |names: &[&str]| {
+        let names: Vec<String> = names.iter().map(|n| (*n).to_owned()).collect();
+        let models = MODELS.with(|m| m.clone());
+        Converter::new(config.clone(), models, Format::Markdown, Some(&names), service.as_deref())
+    };
+    let (first, second) = PROCESSORS.split_at(PROCESSORS.iter().position(|p| *p == "TableProcessor").unwrap() + 1);
+    let (converter, rest) = (part(first)?, part(second)?);
     let mut steps = Vec::new();
     let mut last: std::collections::HashMap<String, Value> = Default::default();
-    let mut document = converter.build(path, |name, document| {
+    let mut after = |name: &str, document: &marker::schema::Document| {
+        if service.is_none() && name.starts_with("LLM") {
+            return;
+        }
         let mut changed = serde_json::Map::new();
         for page in &document.pages {
             let own = (format!("/page/{}", page.number()), &page.block);
@@ -225,7 +283,13 @@ fn document(path: &Path, mode: &str) -> Result<Value, Error> {
             }
         }
         steps.push(json!({"step": name, "changed": changed}));
-    })?;
+    };
+    let mut document = converter.build(path, &mut after)?;
+    if service.is_some() {
+        make_cells(&mut document);
+        after("cells", &document);
+    }
+    rest.process(&mut document, &mut after)?;
     let text = converter.render(&mut document)?;
     let mut render = |format| Renderer::new(format, &config)?.render(&mut document);
     let images: Vec<Value> = text
@@ -261,10 +325,11 @@ fn main() -> Result<(), Error> {
         "pdftext" => pdftext,
         "indra" => indra,
         "provider" => provider,
-        "no_ocr" => |path: &Path| document(path, "no_ocr"),
-        "fast" => |path: &Path| document(path, "fast"),
-        "balanced" => |path: &Path| document(path, "balanced"),
-        "vllm" => |path: &Path| document(path, "vllm"),
+        "no_ocr" => |path: &Path| document(path, mode("no_ocr")),
+        "fast" => |path: &Path| document(path, mode("fast")),
+        "balanced" => |path: &Path| document(path, mode("balanced")),
+        "vllm" => |path: &Path| document(path, mode("vllm")),
+        "llm" => |path: &Path| document(path, llm_config()),
         _ => return Err(format!("unknown stage {stage}").into()),
     };
     let (input, output) = (Path::new(input), Path::new(output));

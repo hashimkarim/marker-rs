@@ -125,7 +125,7 @@ def provider(path):
 BLOCK_FIELDS = {
     "text_extraction_method": None, "structure": None, "ignore_for_output": False, "removed": False, "html": None,
     "has_continuation": False, "blockquote": False, "blockquote_level": 0, "heading_level": None,
-    "list_indent_level": 0, "code": None, "has_superscript": False, "ref": None,
+    "list_indent_level": 0, "code": None, "has_superscript": False, "ref": None, "description": None,
 }
 
 
@@ -137,15 +137,55 @@ def block_state(block):
             continue  # spans have a flag of that name
         if value != default:
             out[name] = [str(v) for v in value] if name == "structure" else value
+    data = block.metadata
+    if data and (data.llm_request_count or data.llm_error_count or data.llm_tokens_used):
+        out["llm"] = [data.llm_request_count, data.llm_error_count, data.llm_tokens_used]
     return out
 
 
 @functools.cache
-def converter(mode, renderer="markdown.MarkdownRenderer"):
+def converter(config, renderer="markdown.MarkdownRenderer"):
     from marker.converters.pdf import PdfConverter
     from marker.models import create_model_dict
 
-    return PdfConverter(create_model_dict(), renderer=f"marker.renderers.{renderer}", config={"mode": mode})
+    config = json.loads(config)
+    service = config.get("llm_service")
+    return PdfConverter(create_model_dict(), renderer=f"marker.renderers.{renderer}", config=config, llm_service=service)
+
+
+def make_cells(document, parse):
+    """Gives every second table cells in place of its HTML, which this version
+    of Marker never does itself, though its steps still handle such tables."""
+    from marker.schema import BlockTypes
+    from marker.schema.polygon import PolygonBox
+
+    kinds = (BlockTypes.Table, BlockTypes.Form, BlockTypes.TableOfContents)
+    tables = [(page, block) for page in document.pages for block in page.contained_blocks(document, kinds)]
+    for i, (page, block) in enumerate(tables):
+        if i % 2 == 0:
+            continue
+        try:
+            cells = parse(block.html or "", block, page)
+        except ValueError:
+            continue
+        if not cells:
+            continue
+        x0, y0, x1, y1 = block.polygon.bbox
+        rows, columns = max(c.row_id + c.rowspan for c in cells), max(c.col_id + c.colspan for c in cells)
+        block.structure = []
+        for cell in cells:
+            row, column = cell.row_id, cell.col_id
+            if i % 4 == 1:
+                w, h = (x1 - x0) / columns, (y1 - y0) / rows
+                box = [x0 + column * w, y0 + row * h, x0 + (column + 1) * w, y0 + (row + 1) * h]
+            else:
+                w, h = (x1 - x0) / rows / 4, (y1 - y0) / columns
+                column = columns - 1 - column if i % 8 == 3 else column
+                box = [x0 + row * w, y0 + column * h, x0 + (row + 1) * w, y0 + (column + 1) * h]
+            cell.polygon = PolygonBox.from_bbox(box)
+            page.add_full_block(cell)
+            block.add_structure(cell)
+        block.html = None
 
 
 def without_images(block):
@@ -159,7 +199,7 @@ def without_images(block):
     return block
 
 
-def document(path, mode):
+def document(path, **config):
     """What every step changes, then all output formats."""
     from marker.builders.document import DocumentBuilder
     from marker.builders.structure import StructureBuilder
@@ -169,7 +209,7 @@ def document(path, mode):
     from marker.renderers.markdown import MarkdownRenderer
     from marker.renderers.ocr_json import OCRJSONRenderer
 
-    conv, steps, last = converter(mode), [], {}
+    conv, steps, last = converter(json.dumps(config)), [], {}
 
     def after(name, doc):
         changed = {}
@@ -188,7 +228,11 @@ def document(path, mode):
         def __call__(self, doc):
             self.step(doc)
             after(self.name, doc)
+            if self.name == "TableProcessor" and with_llm:
+                make_cells(doc, next(p for p in own if hasattr(p, "parse_html_table")).parse_html_table)
+                after("cells", doc)
 
+    with_llm = "llm_service" in config
     build, group = DocumentBuilder.__call__, StructureBuilder.__call__
 
     def watched_build(self, *args, **kwargs):
@@ -204,7 +248,7 @@ def document(path, mode):
     DocumentBuilder.__call__, StructureBuilder.__call__ = watched_build, watched_group
     names = [type(p).__name__ for p in own]
     conv.processor_list = [
-        Watched(p, n) for p, n in zip(own, names) if n != "DebugProcessor" and not n.startswith("LLM")
+        Watched(p, n) for p, n in zip(own, names) if n != "DebugProcessor" and (with_llm or not n.startswith("LLM"))
     ]
     try:
         doc = conv.build_document(str(path))
@@ -225,22 +269,27 @@ def document(path, mode):
 
 @stage
 def no_ocr(path):
-    return document(path, "no_ocr")
+    return document(path, mode="no_ocr")
 
 
 @stage
 def fast(path):
-    return document(path, "fast")
+    return document(path, mode="fast")
 
 
 @stage
 def balanced(path):
-    return document(path, "balanced")
+    return document(path, mode="balanced")
 
 
 @stage
 def vllm(path):
-    return document(path, "vllm")
+    return document(path, mode="vllm")
+
+
+@stage
+def llm(path):
+    return document(path, **json.loads(os.environ["LLM_CONFIG"]))
 
 
 def run_one(job):

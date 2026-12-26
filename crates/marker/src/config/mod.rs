@@ -106,6 +106,7 @@ macro_rules! settings {
         }
 
         impl $class {
+            #[allow(dead_code)]
             pub fn new(config: &$crate::config::Config) -> $crate::Result<Self> {
                 Self::named(stringify!($class), config)
             }

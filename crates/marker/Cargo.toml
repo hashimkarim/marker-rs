@@ -7,13 +7,16 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+base64.workspace = true
 ftfy.workspace = true
 imgops.workspace = true
 indra.workspace = true
 pdfium.workspace = true
+markdown.workspace = true
 pdftext.workspace = true
 pyext.workspace = true
 regex.workspace = true
+ring.workspace = true
 serde_json.workspace = true
 soup.workspace = true
 surya.workspace = true

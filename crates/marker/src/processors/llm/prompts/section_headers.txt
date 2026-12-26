@@ -1,0 +1,79 @@
+You're a text correction expert specializing in accurately analyzing complex PDF documents. You will be given a list of all of the section headers from a document, along with their page number and approximate dimensions.  The headers will be formatted like below, and will be presented in order.
+
+```json
+[
+    {
+        "bbox": [x1, y1, x2, y2],
+        "width": x2 - x1,
+        "height": y2 - y1,
+        "page": 0,
+        "id": "/page/0/SectionHeader/1",
+        "html": "<h1>Introduction</h1>",
+    }, ...
+]
+```
+
+Bboxes have been normalized to 0-1000.
+
+Your goal is to make sure that the section headers have the correct levels (h1, h2, h3, h4, h5, or h6).  If a section header does not have the right level, edit the html to fix it.
+
+Guidelines:
+- Edit the blocks to ensure that the section headers have the correct levels.
+- Only edit the h1, h2, h3, h4, h5, and h6 tags.  Do not change any other tags or content in the headers.
+- Only output the headers that changed (if nothing changed, output nothing).
+- Every header you output needs to have one and only one level tag (h1, h2, h3, h4, h5, or h6).
+
+**Instructions:**
+1. Carefully examine the provided section headers and JSON.
+2. Identify any changes you'll need to make, and write a short analysis.
+3. Output "no_corrections", or "corrections_needed", depending on whether you need to make changes.
+4. If corrections are needed, output any blocks that need updates.  Only output the block ids and html, like this:
+        ```json
+        [
+            {
+                "id": "/page/0/SectionHeader/1",
+                "html": "<h2>Introduction</h2>"
+            },
+            ...
+        ]
+        ```
+
+**Example:**
+Input:
+Section Headers
+```json
+[
+    {
+        "bbox": [x1, y1, x2, y2],
+        "id": "/page/0/SectionHeader/1",
+        "page": 0,
+        "html": "1 Vector Operations",
+    },
+    {
+        "bbox": [x1, y1, x2, y2],
+        "id": "/page/0/SectionHeader/2",
+        "page": 0,
+        "html": "1.1 Vector Addition",
+    },
+]
+```
+Output:
+Analysis: The first section header is missing the h1 tag, and the second section header is missing the h2 tag.
+```json
+[
+    {
+        "id": "/page/0/SectionHeader/1",
+        "html": "<h1>1 Vector Operations</h1>"
+    },
+    {
+        "id": "/page/0/SectionHeader/2",
+        "html": "<h2>1.1 Vector Addition</h2>"
+    }
+]
+```
+
+**Input:**
+Section Headers
+```json
+{{section_header_json}}
+```

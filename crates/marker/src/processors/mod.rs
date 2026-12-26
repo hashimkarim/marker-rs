@@ -5,6 +5,7 @@ mod equation;
 mod headings;
 mod kmeans;
 mod lists;
+pub mod llm;
 mod marginalia;
 mod quotes;
 mod repeated;
@@ -14,6 +15,7 @@ mod text;
 use crate::Result;
 use crate::ocr::Models;
 use crate::schema::Document;
+use crate::services::Service;
 
 pub use blocks::{
     BlankPageProcessor, BlockRelabelProcessor, CodeProcessor, DocumentTocProcessor, FootnoteProcessor,
@@ -31,6 +33,8 @@ pub use text::{LineMergeProcessor, TextProcessor};
 /// What processors use besides the document.
 pub struct Context<'a> {
     pub models: &'a Models,
+    /// The language model that corrects what was read, if one is set up.
+    pub llm: Option<&'a dyn Service>,
 }
 
 /// One step after the blocks of a document are known.

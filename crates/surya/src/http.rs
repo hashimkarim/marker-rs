@@ -13,6 +13,8 @@ pub struct HttpError {
     pub status: Option<u16>,
     pub headers: HeaderMap,
     pub message: String,
+    /// The server took too long.
+    pub timed_out: bool,
 }
 
 impl std::fmt::Display for HttpError {
@@ -39,19 +41,20 @@ pub fn agent(timeout: Duration) -> Agent {
 
 /// The body of a successful answer.
 pub fn post(agent: &Agent, url: &str, headers: &[(&str, &str)], body: &Value) -> Result<Value, HttpError> {
-    let failed = |message: String| HttpError { status: None, headers: HeaderMap::new(), message };
+    let failed = |message: String, timed_out| HttpError { status: None, headers: HeaderMap::new(), message, timed_out };
+    let lost = |e: ureq::Error| failed(format!("Connection error: {e}"), matches!(e, ureq::Error::Timeout(_)));
     let mut request = agent.post(url).header("Content-Type", "application/json");
     for (name, value) in headers {
         request = request.header(*name, *value);
     }
-    let mut answer = request.send(body.to_string()).map_err(|e| failed(format!("Connection error: {e}")))?;
+    let mut answer = request.send(body.to_string()).map_err(lost)?;
     let text = answer.body_mut().with_config().limit(u64::MAX).read_to_string();
-    let text = text.map_err(|e| failed(format!("Connection error: {e}")))?;
+    let text = text.map_err(lost)?;
     if !answer.status().is_success() {
         let status = Some(answer.status().as_u16());
-        return Err(HttpError { status, headers: answer.headers().clone(), message: text });
+        return Err(HttpError { status, headers: answer.headers().clone(), message: text, timed_out: false });
     }
-    serde_json::from_str(&text).map_err(|e| failed(format!("not JSON: {e}")))
+    serde_json::from_str(&text).map_err(|e| failed(format!("not JSON: {e}"), false))
 }
 
 impl HttpError {
@@ -93,5 +96,36 @@ pub fn post_again(
             answer => return answer,
         }
         retry += 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::time::Duration;
+
+    use serde_json::json;
+
+    /// A server that answers its first request too late.
+    #[test]
+    fn slow_answers() {
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", server.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let mut waiting = Vec::new();
+            for (i, stream) in server.incoming().enumerate() {
+                let mut stream = stream.unwrap();
+                let _ = stream.read(&mut [0; 4096]).unwrap();
+                if i != 0 {
+                    stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\ntrue").unwrap();
+                }
+                waiting.push(stream);
+            }
+        });
+        let agent = super::agent(Duration::from_millis(300));
+        let answer = super::post_again(&agent, &url, &[], &json!({}), 0);
+        assert!(answer.unwrap_err().timed_out);
+        assert_eq!(super::post_again(&agent, &url, &[], &json!({}), 0).unwrap(), json!(true));
     }
 }

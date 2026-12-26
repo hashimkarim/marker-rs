@@ -229,6 +229,20 @@ impl Soup {
         children.insert(at.min(children.len()), child);
     }
 
+    /// Takes over the nodes of `other` without giving them a place yet. Their
+    /// new ids are the old ones plus the returned number.
+    pub fn absorb(&mut self, other: Soup) -> usize {
+        let offset = self.nodes.len();
+        self.nodes.extend(other.nodes.into_iter().map(|mut node| {
+            node.parent = node.parent.map(|p| p + offset);
+            if let NodeKind::Tag { children, .. } = &mut node.kind {
+                children.iter_mut().for_each(|c| *c += offset);
+            }
+            node
+        }));
+        offset
+    }
+
     pub fn extract(&mut self, id: Id) {
         if let Some((parent, i)) = self.index(id) {
             self.children_mut(parent).remove(i);

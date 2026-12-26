@@ -24,6 +24,7 @@ libc = "0.2"
 libwebp-sys = "0.14"
 png = "0.18"
 regex = "1"
+ring = "0.17"
 surya = { path = "crates/surya" }
 ureq = { version = "3", default-features = false, features = ["rustls", "gzip", "json"] }
 unicode-normalization = "0.1"

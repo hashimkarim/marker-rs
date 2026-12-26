@@ -10,6 +10,7 @@ pub mod providers;
 pub mod pyjson;
 pub mod renderers;
 pub mod schema;
+pub mod services;
 pub mod table_recon;
 pub mod util;
 
