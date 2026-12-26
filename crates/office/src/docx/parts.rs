@@ -110,7 +110,7 @@ impl Numbering {
     }
 
     pub fn level_of_style(&self, style: &str) -> Option<Level> {
-        let levels = self.abstract_numbers.iter().flat_map(|(_, n)| &n.levels);
+        let mut levels = self.abstract_numbers.iter().flat_map(|(_, n)| &n.levels);
         let level = levels.rfind(|l| l.style.as_deref() == Some(style))?;
         Some(Level { index: level.index.clone(), is_ordered: level.is_ordered })
     }
