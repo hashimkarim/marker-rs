@@ -59,8 +59,7 @@ pub fn draw_border(canvas: &Canvas, part: &Part) {
     if !new.is(P::Visibility, "visible") {
         return;
     }
-    let has_columns =
-        new.is_a(BLOCK_CONTAINER) && !(new.is(P::ColumnWidth, "auto") && new.is(P::ColumnCount, "auto"));
+    let has_columns = new.is_a(BLOCK_CONTAINER) && !(new.is(P::ColumnWidth, "auto") && new.is(P::ColumnCount, "auto"));
     let rule_width = new.get(P::ColumnRuleWidth).num();
     if has_columns && rule_width != 0.0 {
         draw_column_rules(canvas, part, rule_width);
@@ -181,9 +180,7 @@ fn draw_image(new: &BoxRef, canvas: &Canvas, image: &Image, properties: [P; 4]) 
     for (side, border) in border.iter_mut().enumerate() {
         *border = match widths.at(side) {
             width if width.is("auto") => slice[side],
-            Value::Dim(percent, Unit::Percent) => {
-                percent / 100.0 * if side == TOP || side == BOTTOM { h } else { w }
-            }
+            Value::Dim(percent, Unit::Percent) => percent / 100.0 * if side == TOP || side == BOTTOM { h } else { w },
             Value::Dim(length, Unit::Px) => *length,
             factor => factor.num() * *border,
         };
@@ -225,10 +222,8 @@ fn draw_image(new: &BoxRef, canvas: &Canvas, image: &Image, properties: [P; 4]) 
             for i in 0..across.count {
                 for j in 0..down.count {
                     canvas.stacked(|| {
-                        canvas.translate(
-                            i as f64 * (slice_width + across.space),
-                            j as f64 * (slice_height + down.space),
-                        );
+                        canvas
+                            .translate(i as f64 * (slice_width + across.space), j as f64 * (slice_height + down.space));
                         canvas.rectangle([offset_x / across.scale, offset_y / down.scale, slice_width, slice_height]);
                         canvas.clip(false);
                         image.draw(canvas, own_width, own_height, is_smooth);
@@ -296,14 +291,7 @@ fn corner_half_length(a: f64, b: f64) -> f64 {
 }
 
 /// Restricts drawing to one side of a border, and to its dots or dashes.
-fn clip_segment(
-    canvas: &Canvas,
-    style: &str,
-    side: usize,
-    area: [f64; 4],
-    widths: [f64; 4],
-    radii: [(f64, f64); 4],
-) {
+fn clip_segment(canvas: &Canvas, style: &str, side: usize, area: [f64; 4], widths: [f64; 4], radii: [(f64, f64); 4]) {
     let [x, y, w, h] = area;
     let [(tlh, tlv), (trh, trv), (brh, brv), (blh, blv)] = radii;
     let [bt, br, bb, bl] = widths;

@@ -163,6 +163,12 @@ impl Style {
         }))
     }
 
+    /// The initial values of all properties.
+    pub fn initial() -> Style {
+        let context = Context { dom: Dom::default(), base: None, ratios: RefCell::default() };
+        Style::new(None, None, Rc::new(context))
+    }
+
     /// The style of a box that no element has.
     pub fn anonymous(parent: &Style) -> Style {
         let style = Style::new(Some(parent.clone()), None, parent.context.clone());

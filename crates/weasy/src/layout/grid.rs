@@ -356,7 +356,8 @@ impl Sizing<'_> {
             })
             .collect();
         let own = |size: &Size| if is_max { size.limit } else { size.base };
-        for (first, item) in children.iter().enumerate().flat_map(|(i, items)| items.iter().map(move |item| (i, item))) {
+        for (first, item) in children.iter().enumerate().flat_map(|(i, items)| items.iter().map(move |item| (i, item)))
+        {
             let mut space = if self.is_x {
                 content_width(self.context, item, extent, true)
             } else {
@@ -451,7 +452,10 @@ impl Sizing<'_> {
                 }
             } else {
                 let widest = |extent| {
-                    children.iter().map(|child| content_width(context, child, extent, true)).fold(f64::NEG_INFINITY, f64::max)
+                    children
+                        .iter()
+                        .map(|child| content_width(context, child, extent, true))
+                        .fold(f64::NEG_INFINITY, f64::max)
                 };
                 if min.is_any(&["min-content", "auto"]) {
                     size.base = widest(Extent::Min).max(0.0);
@@ -676,7 +680,13 @@ impl Placement {
             let ItemLines { first, second } = self.lines_of(child);
             let Some(first) = placement(&first.0, &first.1, &first_lines) else { continue };
             let second = second_placement(
-                first, &second.0, &second.1, &second_tracks, &self.places, self.is_row_flow, self.is_dense,
+                first,
+                &second.0,
+                &second.1,
+                &second_tracks,
+                &self.places,
+                self.is_row_flow,
+                self.is_dense,
             );
             let place = self.place(first, second);
             self.places.0.push((child.clone(), place));
@@ -727,20 +737,19 @@ impl Placement {
                 }
                 second_cursor = second.0;
                 let start = cursor;
-                let place = (start..)
-                    .find_map(|track| {
-                        // As in the reference, items with a span start from
-                        // the last place.
-                        let from = if self.is_dense || first.0.is("auto") { track } else { last_first };
-                        let found = place_at(from, &first.0, &first.1, &first_lines);
-                        last_first = found.0;
-                        if !self.is_dense {
-                            cursor = track;
-                        }
-                        let place = self.place(found, second);
-                        (found.0 >= if self.is_dense { start } else { track } && !self.places.intersect(place))
-                            .then_some((found, place))
-                    });
+                let place = (start..).find_map(|track| {
+                    // As in the reference, items with a span start from
+                    // the last place.
+                    let from = if self.is_dense || first.0.is("auto") { track } else { last_first };
+                    let found = place_at(from, &first.0, &first.1, &first_lines);
+                    last_first = found.0;
+                    if !self.is_dense {
+                        cursor = track;
+                    }
+                    let place = self.place(found, second);
+                    (found.0 >= if self.is_dense { start } else { track } && !self.places.intersect(place))
+                        .then_some((found, place))
+                });
                 let Some((found, place)) = place else { continue };
                 self.first.end = self.first.end.max(found.0 + found.1);
                 self.places.0.push((child.clone(), place));
@@ -845,8 +854,7 @@ pub fn grid_layout(
     };
     let mut rows = template_tracks(&style.get(P::GridTemplateRows));
     let mut columns = template_tracks(&style.get(P::GridTemplateColumns));
-    let (mut auto_rows, mut auto_columns) =
-        (automatic(P::GridAutoRows, false), automatic(P::GridAutoColumns, false));
+    let (mut auto_rows, mut auto_columns) = (automatic(P::GridAutoRows, false), automatic(P::GridAutoColumns, false));
     let area_columns = areas.first().map_or(0, Vec::len);
     let row_count = ((rows.len() - 1) / 2).max(areas.len());
     let column_count = ((columns.len() - 1) / 2).max(area_columns);
@@ -905,13 +913,8 @@ pub fn grid_layout(
     let functions = |tracks: &Tracks| tracks.iter().skip(1).step_by(2).map(sizing_functions).collect::<Vec<_>>();
     let (column_functions, row_functions) = (functions(&columns), functions(&rows));
     let sizing = |functions, is_x| Sizing { context, container, functions, is_x };
-    let column_sizes = sizing(&column_functions, true).resolve(
-        container.width.get(),
-        &places,
-        implicit_second,
-        column_gap,
-        &[],
-    );
+    let column_sizes =
+        sizing(&column_functions, true).resolve(container.width.get(), &places, implicit_second, column_gap, &[]);
     let widths: Vec<f64> = column_sizes.iter().map(|size| size.base).collect();
     let row_sizes =
         sizing(&row_functions, false).resolve(container.height.get(), &places, implicit_y.start, row_gap, &widths);
@@ -968,8 +971,7 @@ pub fn grid_layout(
         child.position_x.set(position(&column_positions, place.x));
         child.position_y.set(position(&row_positions, place.y) - skipped_height);
         resolve_percentages(&child, container);
-        let width =
-            sum(slice(&column_sizes, place.x, place.x + place.width)) + (place.width - 1) as f64 * column_gap;
+        let width = sum(slice(&column_sizes, place.x, place.x + place.width)) + (place.width - 1) as f64 * column_gap;
         let height = sum(slice(&row_sizes, place.y, place.y + place.height)) + (place.height - 1) as f64 * row_gap;
         child.margin.0.iter().for_each(|margin| margin.set_if_auto(0.0));
         let left = child.margin.left() + child.border.left() + child.padding.left();

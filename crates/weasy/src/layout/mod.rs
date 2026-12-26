@@ -266,7 +266,6 @@ impl<'a> Context<'a> {
         area.height.set(new.height.get());
         move_bottom(-new.margin_height());
         let Some(last) = new.children().last().cloned() else { return false };
-        last.position_y.get() + last.margin_height()
-            > new.position_y.get() + new.margin_height() - new.margin.bottom()
+        last.position_y.get() + last.margin_height() > new.position_y.get() + new.margin_height() - new.margin.bottom()
     }
 }

@@ -10,14 +10,12 @@ use super::percent::{limit_width, percentage, resolve_percentages};
 use super::preferred::{shrink_to_fit, smallest_first_line, trailing_whitespace};
 use super::{Broken, Context, Shared, Waiting, replaced, table};
 use crate::boxes::whitespace::process_text_transform;
-use crate::boxes::{
-    ATOMIC_INLINE, BoxRef, Kind, LEFT, PARENT, REPLACED, RIGHT, Skip, TABLE, TOP, at, first_of,
-};
+use crate::boxes::{ATOMIC_INLINE, BoxRef, Kind, LEFT, PARENT, REPLACED, RIGHT, Skip, TABLE, TOP, at, first_of};
 use crate::css::property::Property as P;
 use crate::css::style::Style;
 use crate::css::value::word;
-use crate::text::layout::{can_break, split_first_line};
 use crate::text::character_ratio;
+use crate::text::layout::{can_break, split_first_line};
 
 pub const COLLAPSING: [&str; 3] = ["normal", "nowrap", "pre-line"];
 
@@ -95,8 +93,7 @@ impl<'a> Lines<'a> {
             let mut line_state = LineState { bottom_space: self.bottom_space, ..LineState::default() };
             let waiting = Waiting::default();
             let start = x + original.text_indent.get();
-            let split =
-                line_state.split_box(context, original, start, max_x, &skip, containing, &waiting);
+            let split = line_state.split_box(context, original, start, max_x, &skip, containing, &waiting);
             let (line, resume_at) = (split.new.clone(), split.resume_at.clone());
             original.width.set(line.width.get());
             original.height.set(line.height.get());
@@ -154,8 +151,7 @@ impl<'a> Lines<'a> {
         let bottom = line.position_y.get() + line.height.get();
         for original in &state.waiting_floats {
             original.position_y.set(bottom);
-            let (new, resume_at) =
-                float_layout(context, original, containing, &self.waiting, self.bottom_space, None);
+            let (new, resume_at) = float_layout(context, original, containing, &self.waiting, self.bottom_space, None);
             line.edit_children(|children| children.push(new.clone()));
             if resume_at.is_some() {
                 let (original, containing) = (original.clone(), (*containing).clone());
@@ -496,8 +492,17 @@ impl LineState {
             child.position_y.set(parent.position_y.get());
             if !child.is_in_flow() {
                 self.out_of_flow(
-                    context, parent, containing, index, child, &children, &mut pending, waiting,
-                    &mut float_widths, max_x, position_x,
+                    context,
+                    parent,
+                    containing,
+                    index,
+                    child,
+                    &children,
+                    &mut pending,
+                    waiting,
+                    &mut float_widths,
+                    max_x,
+                    position_x,
                 );
                 if child.is_floated() {
                     after_floats = index + 1;
@@ -739,9 +744,9 @@ pub fn split_text(
         *new.shaped.borrow_mut() = Rc::new(split.shaped);
         new
     });
-    let preserves_break = split.resume_at.is_some_and(|end| {
-        text.get(split.length..end).is_some_and(|between| !between.trim_matches(' ').is_empty())
-    });
+    let preserves_break = split
+        .resume_at
+        .is_some_and(|end| text.get(split.length..end).is_some_and(|between| !between.trim_matches(' ').is_empty()));
     TextPart { new, resume_at: split.resume_at.map(|end| end + skip), preserves_break }
 }
 
@@ -850,8 +855,20 @@ fn align(context: &Context, line: &BoxRef, available_width: f64, is_last: bool) 
         align = line.get(P::TextAlignLast);
     }
     let align = match align.text() {
-        "left" => if line.is_ltr() { "start" } else { "end" },
-        "right" => if line.is_ltr() { "end" } else { "start" },
+        "left" => {
+            if line.is_ltr() {
+                "start"
+            } else {
+                "end"
+            }
+        }
+        "right" => {
+            if line.is_ltr() {
+                "end"
+            } else {
+                "start"
+            }
+        }
         align => align,
     };
     let rest = available_width - line.width.get();
@@ -918,7 +935,8 @@ fn is_phantom(line: &BoxRef) -> bool {
         }
         let style = child.style();
         let sides = [super::percent::MARGINS, super::percent::PADDINGS, super::percent::BORDERS];
-        is_phantom(child) && sides.into_iter().flatten().all(|property| style.get(property).as_num().unwrap_or(0.0) == 0.0)
+        is_phantom(child)
+            && sides.into_iter().flatten().all(|property| style.get(property).as_num().unwrap_or(0.0) == 0.0)
     })
 }
 

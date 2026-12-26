@@ -78,17 +78,17 @@ impl Marks {
         let link = new.get(P::Link);
         let has_link = link.at(0).is("url") && !new.is_text() && !new.is_line();
         let anchor = new.get(P::Anchor);
-        let anchor =
-            anchor.as_word().filter(|name| !name.is_empty() && !self.anchors.iter().any(|(known, _)| **known == **name));
+        let anchor = anchor
+            .as_word()
+            .filter(|name| !name.is_empty() && !self.anchors.iter().any(|(known, _)| **known == **name));
         let area = new.hit_area();
         if has_link {
             let target = link.at(1);
             let is_attachment = || {
                 let style = new.style();
                 let dom = &style.context.dom;
-                new.element.is_some_and(|id| {
-                    dom.tag(id) == "a" && link_types(dom, id).iter().any(|link| link == "attachment")
-                })
+                new.element
+                    .is_some_and(|id| dom.tag(id) == "a" && link_types(dom, id).iter().any(|link| link == "attachment"))
             };
             let kind = match target.at(0).text() {
                 "internal" => LinkKind::Internal,
@@ -245,4 +245,3 @@ pub fn destination(page: &Handle, (x, y): (f64, f64)) -> Object {
     let parts: [Object; 5] = [page.into(), "/XYZ".into(), x.into(), y.into(), 0usize.into()];
     Object::Array(parts.to_vec())
 }
-

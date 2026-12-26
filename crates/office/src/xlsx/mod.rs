@@ -9,10 +9,10 @@ use std::path::Path;
 use regex::Regex;
 
 use crate::archive::{Archive, join, normalize, split};
-use crate::xml::{self, Element};
 use crate::{Result, py_int};
 use dates::Epoch;
 use formula::Shared;
+use xml::{self, Element};
 
 const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";

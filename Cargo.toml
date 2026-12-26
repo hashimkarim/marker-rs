@@ -42,6 +42,7 @@ ctrlc = { version = "3", features = ["termination"] }
 clap = { version = "4", features = ["derive", "string"] }
 pictures = { path = "crates/pictures" }
 weasy = { path = "crates/weasy" }
+xml = { path = "crates/xml" }
 office = { path = "crates/office" }
 pdftext = { path = "crates/pdftext" }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }

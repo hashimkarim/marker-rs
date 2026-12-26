@@ -7,7 +7,7 @@ use std::rc::Rc;
 use super::fonts::{Font, font_key};
 use super::object::{Dict, Handle, Object, indirect, write_number};
 use crate::css::color::{Color, Space};
-use crate::images::Raster;
+use crate::images::{Images, Raster};
 use crate::matrix::Matrix;
 use crate::text::Fonts;
 use crate::text::ffi::PangoFont;
@@ -15,6 +15,8 @@ use crate::text::ffi::PangoFont;
 /// What a document uses in all of its streams.
 pub struct Shared<'a> {
     pub fonts: &'a Fonts,
+    /// Where drawings find other images.
+    pub sources: &'a Images,
     /// The fonts that have been drawn, by Pango's hash of their description.
     pub used_fonts: RefCell<Vec<(u32, Rc<Font>)>>,
     pub images: RefCell<HashMap<String, ImageUse>>,

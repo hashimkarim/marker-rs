@@ -2,8 +2,9 @@
 
 mod border;
 mod color;
+mod marks;
 mod stacking;
-mod text;
+pub mod text;
 
 use std::rc::Rc;
 
@@ -24,11 +25,11 @@ pub fn draw_page(page: &BoxRef, canvas: &Canvas) {
     let context = Context::of_page(page);
     let background = page.background.borrow().clone();
     if let Some(background) = &background {
-        draw_background(canvas, background, Some(page));
+        draw_background(canvas, background, Some(page), true);
     }
     set_mask_border(canvas, page);
     if let Some(background) = &*page.canvas_background.borrow() {
-        draw_background(canvas, background, Some(page));
+        draw_background(canvas, background, Some(page), false);
     }
     draw_border(canvas, &Part { new: page.clone(), children: Vec::new() });
     draw_context(canvas, page, &context);
@@ -126,12 +127,12 @@ fn draw_content(canvas: &Canvas, page: &BoxRef, context: &Context) {
 
 fn draw_own_background(canvas: &Canvas, new: &BoxRef) {
     if let Some(background) = &*new.background.borrow() {
-        draw_background(canvas, background, None);
+        draw_background(canvas, background, None, false);
     }
 }
 
 /// Draws a background. `page` is given for the backgrounds of a whole page.
-fn draw_background(canvas: &Canvas, background: &Background, page: Option<&BoxRef>) {
+fn draw_background(canvas: &Canvas, background: &Background, page: Option<&BoxRef>, has_marks: bool) {
     let Some(last) = background.layers.last() else { return };
     canvas.stacked(|| {
         if page.is_none() {
@@ -153,7 +154,25 @@ fn draw_background(canvas: &Canvas, background: &Background, page: Option<&BoxRe
                 draw_background_image(canvas, image, layer.painting_area, is_smooth);
             }
         }
+        if let Some(page) = page.filter(|_| has_marks) {
+            draw_marks(canvas, page, last.painting_area);
+        }
     });
+}
+
+fn draw_marks(canvas: &Canvas, page: &BoxRef, [x, y, width, height]: [f64; 4]) {
+    let marks = page.get(P::Marks);
+    let (has_crop, has_cross) = (marks.has("crop"), marks.has("cross"));
+    if !(has_crop || has_cross) || width == 0.0 || height == 0.0 {
+        return;
+    }
+    let bleed = [P::BleedTop, P::BleedRight, P::BleedBottom, P::BleedLeft].map(|side| page.get(side).num());
+    if let Some(image) = marks::image(width, height, bleed, has_crop, has_cross) {
+        let group = canvas.add_group(canvas.page_rectangle);
+        group.translate(x, y);
+        image.draw(&group, width, height, false);
+        canvas.draw_x_object(&group.id);
+    }
 }
 
 /// How far images are from each other in one direction. The position is only

@@ -164,6 +164,8 @@ pub fn collapse(table: &BoxRef, grid_width: usize, grid_height: usize) -> Border
     table.border.set(LEFT, widest_vertical(0, 0, 1) / 2.0);
     table.border.set(RIGHT, widest_vertical(width, 0, 1) / 2.0);
 
-    let lines = |grid: Scored| grid.into_iter().map(|row| row.into_iter().map(|(score, line)| (line, score)).collect()).collect();
+    let lines = |grid: Scored| {
+        grid.into_iter().map(|row| row.into_iter().map(|(score, line)| (line, score)).collect()).collect()
+    };
     BorderGrid { vertical: lines(vertical), horizontal: lines(horizontal) }
 }

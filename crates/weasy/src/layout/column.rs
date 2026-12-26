@@ -105,14 +105,9 @@ pub fn columns_layout(
                 resolve_percentages(block, containing);
                 block.position_x.set(new.content_box_x());
                 block.position_y.set(position_y);
-                let options = Options {
-                    is_page_empty,
-                    waiting: waiting.clone(),
-                    margins: margins.clone(),
-                    ..Options::default()
-                };
-                let laid =
-                    block_level_layout(context, block, original_bottom_space, skip.take(), containing, options);
+                let options =
+                    Options { is_page_empty, waiting: waiting.clone(), margins: margins.clone(), ..Options::default() };
+                let laid = block_level_layout(context, block, original_bottom_space, skip.take(), containing, options);
                 next_page = laid.next_page;
                 margins = laid.margins;
                 let Some(child) = laid.new else {
@@ -240,8 +235,7 @@ pub fn columns_layout(
                 number as f64 * (width + gap)
             };
             column.position_x.add(offset);
-            let options =
-                Options { is_page_empty: was_page_empty, waiting: waiting.clone(), ..Options::default() };
+            let options = Options { is_page_empty: was_page_empty, waiting: waiting.clone(), ..Options::default() };
             let laid = block_layout(context, &column, bottom_space, skip.clone(), containing, options);
             column_skip = laid.resume_at;
             let Some(child) = laid.new else {

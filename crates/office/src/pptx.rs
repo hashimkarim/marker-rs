@@ -8,8 +8,8 @@ use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 
 use crate::archive::{Archive, NOT_A_ZIP, join, normalize, split};
-use crate::xml::{self, Element};
 use crate::{Result, py_int};
+use xml::{self, Element};
 
 const A: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const P: &str = "http://schemas.openxmlformats.org/presentationml/2006/main";

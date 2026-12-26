@@ -116,6 +116,7 @@ pub fn generate(document: &Document, pages: &[BoxRef]) -> Pdf {
     pdf.add(&resources);
     let shared = Rc::new(Shared {
         fonts: &document.fonts,
+        sources: &document.images,
         used_fonts: RefCell::default(),
         images: RefCell::default(),
         color_space,

@@ -505,9 +505,10 @@ fn update_targets(context: &Context, page: &BoxRef, index: usize, state: &State)
             continue;
         }
         let mut targets = document.targets.borrow_mut();
-        let known = targets.lookups.iter().position(|lookup| {
-            lookup.source.0.address() == child.missing_link.get() && lookup.source.1.is_children()
-        });
+        let known = targets
+            .lookups
+            .iter()
+            .position(|lookup| lookup.source.0.address() == child.missing_link.get() && lookup.source.1.is_children());
         let Some(number) = known else { continue };
         let lookup = &mut targets.lookups[number];
         let mut is_changed = false;
@@ -604,13 +605,8 @@ fn remake_page(context: &Context, root: &BoxRef, index: usize, group: &mut Group
     if group.0 != name {
         *group = (name.clone(), 0);
     }
-    let page_type = PageType {
-        is_right: start.is_right,
-        is_blank,
-        name: name.unwrap_or_default(),
-        index,
-        group_index: group.1,
-    };
+    let page_type =
+        PageType { is_right: start.is_right, is_blank, name: name.unwrap_or_default(), index, group_index: group.1 };
     group.1 += 1;
     let has_name = start.next_page.name.as_ref().is_some_and(|name| !name.is_empty());
     context.is_break_forced.set(&*start.next_page.kind != "any" || has_name);

@@ -49,6 +49,54 @@ impl Default for Dom {
 }
 
 impl Dom {
+    /// An XML document. The root is the first child of the document.
+    pub fn from_xml(root: &xml::Element) -> Dom {
+        let mut dom = Dom::default();
+        dom.add_xml(0, root);
+        dom
+    }
+
+    fn add_xml(&mut self, parent: Id, element: &xml::Element) {
+        let attributes = element.attrs.iter().map(|attribute| {
+            let name = match &attribute.ns {
+                Some(namespace) => format!("{{{namespace}}}{}", attribute.name).into(),
+                None => (&*attribute.name).into(),
+            };
+            (name, attribute.value.clone())
+        });
+        let id = self.add(
+            parent,
+            Kind::Element(Element {
+                namespace: element.ns.as_deref().unwrap_or_default().into(),
+                name: (&*element.name).into(),
+                attributes: attributes.collect(),
+            }),
+        );
+        for node in &element.children {
+            match node {
+                xml::Node::Element(child) => self.add_xml(id, child),
+                xml::Node::Text(text) | xml::Node::CData(text) => {
+                    self.add(id, Kind::Text(text.clone()));
+                }
+                xml::Node::Other => {}
+            }
+        }
+    }
+
+    /// A document with a copy of an element and what is in it.
+    pub fn part(&self, id: Id) -> Dom {
+        let mut dom = Dom::default();
+        dom.copy_from(self, id, 0);
+        dom
+    }
+
+    fn copy_from(&mut self, other: &Dom, id: Id, parent: Id) {
+        let new = self.add(parent, other.nodes[id].kind.clone());
+        for child in &other.nodes[id].children {
+            self.copy_from(other, *child, new);
+        }
+    }
+
     pub fn parse_html(html: &str) -> Dom {
         let builder = Builder { dom: RefCell::default(), names: RefCell::default() };
         parse_document(builder, ParseOpts::default()).one(html)
@@ -74,6 +122,33 @@ impl Dom {
         if let Some(parent) = self.nodes[id].parent.take() {
             self.nodes[parent].children.retain(|c| *c != id);
         }
+    }
+
+    /// Adds a node that nothing contains.
+    pub fn add_detached(&mut self, kind: Kind) -> Id {
+        self.new_node(kind)
+    }
+
+    pub fn set_children(&mut self, parent: Id, children: Vec<Id>) {
+        for child in &children {
+            self.nodes[*child].parent = Some(parent);
+        }
+        self.nodes[parent].children = children;
+    }
+
+    pub fn rename(&mut self, id: Id, name: &str) {
+        if let Kind::Element(element) = &mut self.nodes[id].kind {
+            element.name = name.into();
+        }
+    }
+
+    /// How many nodes there are, with the document.
+    pub fn len(&self) -> usize {
+        self.nodes.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.nodes.len() == 1
     }
 
     pub fn node(&self, id: Id) -> &Node {

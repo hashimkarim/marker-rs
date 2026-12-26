@@ -268,14 +268,14 @@ fn extend_end(positions: &mut Vec<f64>, colors: &mut Vec<Color>) {
 }
 
 /// The first and the last position, and all as parts of the line between.
-fn normalize(positions: &[f64]) -> (f64, f64, Vec<f64>) {
+pub fn normalize(positions: &[f64]) -> (f64, f64, Vec<f64>) {
     let (first, last) = (positions[0], positions[positions.len() - 1]);
     let length = last - first;
     let part = |p: &f64| if length == 0.0 { 0.0 } else { (p - first) / length };
     (first, last, positions.iter().map(part).collect())
 }
 
-fn average(colors: &[Color], positions: &[f64]) -> Color {
+pub fn average(colors: &[Color], positions: &[f64]) -> Color {
     let mut length = positions[positions.len() - 1] - positions[0];
     let mut positions = positions.to_vec();
     if length == 0.0 {

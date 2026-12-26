@@ -194,7 +194,8 @@ pub struct Fetched {
 
 /// Marker allows only `data:` addresses.
 pub fn fetch(url: &str) -> Option<Fetched> {
-    let (media, data) = url.strip_prefix("data:")?.split_once(',')?;
+    let (scheme, rest) = url.split_once(':')?;
+    let (media, data) = rest.split_once(',').filter(|_| scheme.eq_ignore_ascii_case("data"))?;
     let mut data = unquote_bytes(data);
     let mut media = media;
     if let Some(before) = media.strip_suffix(";base64") {

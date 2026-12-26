@@ -24,7 +24,7 @@ const UNKNOWN_GLYPH: u32 = 0x1000_0000;
 const ELLIPSIZE_END: i32 = 3;
 
 /// A glyph that is drawn as an image.
-struct Emoji {
+pub struct Emoji {
     image: Rc<Image>,
     scale_x: f64,
     scale_y: f64,
@@ -73,7 +73,7 @@ pub fn draw_text(canvas: &Canvas, new: &BoxRef, offset_x: f64, text_overflow: &V
     }
 }
 
-fn draw_emojis(canvas: &Canvas, font_size: f64, x: f64, y: f64, emojis: &[Emoji]) {
+pub fn draw_emojis(canvas: &Canvas, font_size: f64, x: f64, y: f64, emojis: &[Emoji]) {
     for emoji in emojis {
         canvas.stacked(|| {
             let (x, y) = (x + emoji.x * font_size, y + emoji.y);
@@ -126,7 +126,6 @@ fn draw_first_line(
     if pyext::strip(&new.text()).is_empty() || font_size < 1e-6 {
         return Vec::new();
     }
-    unsafe { (api().pango_layout_set_single_paragraph_mode)(layout.layout, 1) };
     let is_cut = text_overflow.is("ellipsis");
     let has_block_ellipsis = !block_ellipsis.is("none");
     if is_cut || has_block_ellipsis {
@@ -145,6 +144,15 @@ fn draw_first_line(
             add_block_ellipsis(layout, new, ellipsis);
         }
     }
+    draw_plain_line(canvas, layout, font_size, matrix)
+}
+
+/// Draws the first line of a layout as it is.
+pub fn draw_plain_line(canvas: &Canvas, layout: &Layout, font_size: f64, matrix: Matrix) -> Vec<Emoji> {
+    if pyext::strip(&layout.text).is_empty() || font_size < 1e-6 {
+        return Vec::new();
+    }
+    unsafe { (api().pango_layout_set_single_paragraph_mode)(layout.layout, 1) };
     canvas.set_text_matrix(matrix);
     draw_runs(canvas, layout, font_size)
 }

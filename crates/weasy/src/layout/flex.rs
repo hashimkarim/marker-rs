@@ -412,9 +412,8 @@ pub fn flex_layout(
         let count = line.items.len() as f64;
         let news = || line.items.iter().map(|item| &item.new);
         let mut position = start;
-        let mut free = news().fold(main.size(container).get(), |free, new| {
-            subtract_margins(main, new, free - main.border_size(new))
-        });
+        let mut free = news()
+            .fold(main.size(container).get(), |free, new| subtract_margins(main, new, free - main.border_size(new)));
         let automatic: Vec<&Num> = news().flat_map(|new| main.margins(new)).filter(|m| m.is_auto()).collect();
         if !automatic.is_empty() {
             free /= automatic.len() as f64;
@@ -561,8 +560,7 @@ fn resolve_lengths(items: &mut [Item], space: f64) {
     let grows = pysum(items.iter().map(|item| item.main_size)) < space;
     for item in items.iter_mut() {
         item.factor = item.new.get(if grows { P::FlexGrow } else { P::FlexShrink }).num();
-        let is_limited =
-            if grows { item.base_size > item.main_size } else { item.base_size < item.main_size };
+        let is_limited = if grows { item.base_size > item.main_size } else { item.base_size < item.main_size };
         item.is_frozen = item.factor == 0.0 || is_limited;
         if item.is_frozen {
             item.target = item.main_size;

@@ -6,8 +6,7 @@ use std::rc::Rc;
 use pyext::pysum;
 
 use super::block::{
-    Options, avoids_break, block_container_layout, earlier_break, forces_break, page_break_between,
-    remove_placeholders,
+    Options, avoids_break, block_container_layout, earlier_break, forces_break, page_break_between, remove_placeholders,
 };
 use super::percent::{Containing, percentage, resolve_percentages};
 use super::preferred::table_widths;
@@ -79,8 +78,7 @@ impl Table<'_> {
             let mut new_cells = Vec::new();
             let mut split_cells: Vec<(usize, Skip)> = Vec::new();
             for (cell_index, cell) in row.children().iter().enumerate() {
-                let Some((new, cell_resume_at)) =
-                    self.cell(row, cell, cell_index, bottom_space, is_page_empty, &skip)
+                let Some((new, cell_resume_at)) = self.cell(row, cell, cell_index, bottom_space, is_page_empty, &skip)
                 else {
                     // Rows can have more columns than the table.
                     break;
@@ -564,8 +562,7 @@ pub fn table_layout(
 
 /// See <https://www.w3.org/TR/CSS21/tables.html#fixed-table-layout>
 fn set_fixed_widths(table: &BoxRef) {
-    let columns: Vec<BoxRef> =
-        table.table().column_groups.iter().flat_map(|group| group.children().to_vec()).collect();
+    let columns: Vec<BoxRef> = table.table().column_groups.iter().flat_map(|group| group.children().to_vec()).collect();
     let first_row = table.children().first().and_then(|group| group.children().first().cloned());
     let first_cells = first_row.map(|row| row.children()).unwrap_or_default();
     let count = columns.len().max(first_cells.iter().map(|cell| cell.colspan.get()).sum());
@@ -594,11 +591,8 @@ fn set_fixed_widths(table: &BoxRef) {
     let all_spacing = spacing * (count + 1) as f64;
     let least = pysum(widths.iter().flatten().copied()) + all_spacing;
     let missing = widths.iter().filter(|width| width.is_none()).count();
-    let rest = if missing > 0 && table.width.get() >= least {
-        (table.width.get() - least) / missing as f64
-    } else {
-        0.0
-    };
+    let rest =
+        if missing > 0 && table.width.get() >= least { (table.width.get() - least) / missing as f64 } else { 0.0 };
     let mut widths: Vec<f64> = widths.into_iter().map(|width| width.unwrap_or(rest)).collect();
     let extra = table.width.get() - pysum(widths.iter().copied()) - all_spacing;
     if extra <= 0.0 {

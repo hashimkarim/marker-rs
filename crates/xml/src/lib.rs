@@ -3,7 +3,8 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use crate::Result;
+/// Errors carry the text that Python's exceptions have.
+pub type Result<T> = std::result::Result<T, String>;
 
 pub enum Node {
     Element(Element),

@@ -15,5 +15,7 @@ libc.workspace = true
 libloading.workspace = true
 pictures.workspace = true
 pyext.workspace = true
+regex.workspace = true
 tempfile.workspace = true
+xml.workspace = true
 zip.workspace = true

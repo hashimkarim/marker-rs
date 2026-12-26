@@ -20,8 +20,8 @@ use crate::schema::{Polygon, ProviderLine};
 
 pub use image::ImageFile;
 pub(crate) use pdf::check_page_range;
-pub use web::WebPage;
 pub use pdf::{PdfFile, PdfProvider, alphanum_ratio};
+pub use web::WebPage;
 
 /// What the pipeline needs from an input file.
 pub trait Provider {

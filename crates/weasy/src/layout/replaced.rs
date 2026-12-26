@@ -37,7 +37,8 @@ pub fn fit(width: f64, height: f64, ratio: Option<f64>, covers: bool) -> (f64, f
 }
 
 pub fn intrinsic_size(new: &BoxRef) -> Intrinsic {
-    let size = new.image.as_ref().map(|i| i.intrinsic_size(new.get(P::ImageResolution).num(), new.get(P::FontSize).num()));
+    let size =
+        new.image.as_ref().map(|i| i.intrinsic_size(new.get(P::ImageResolution).num(), new.get(P::FontSize).num()));
     size.unwrap_or(Intrinsic { width: None, height: None, ratio: None })
 }
 

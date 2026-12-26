@@ -75,8 +75,7 @@ fn layout_box(document: &Document, page: &BoxRef, new: &BoxRef, has_children: bo
         }
     }
     let upright = Value::Word("from-image".into());
-    for (property, place) in
-        [(P::BorderImageSource, &new.border_image), (P::MaskBorderSource, &new.mask_border_image)]
+    for (property, place) in [(P::BorderImageSource, &new.border_image), (P::MaskBorderSource, &new.mask_border_image)]
     {
         let source = style.get(property);
         if !source.at(0).is("none") {
@@ -101,8 +100,7 @@ fn layout_box(document: &Document, page: &BoxRef, new: &BoxRef, has_children: bo
     let layers = images.into_iter().enumerate().map(|(i, image)| {
         layout_layer(new, page, style.num(P::ImageResolution), image, |property| of_layer(property, i))
     });
-    let background =
-        Background { color, layers: layers.collect(), image_rendering: style.get(P::ImageRendering) };
+    let background = Background { color, layers: layers.collect(), image_rendering: style.get(P::ImageRendering) };
     *new.background.borrow_mut() = Some(Rc::new(background));
 }
 

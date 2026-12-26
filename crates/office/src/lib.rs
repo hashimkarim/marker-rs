@@ -6,7 +6,6 @@ mod docx;
 mod epub;
 mod pptx;
 mod xlsx;
-mod xml;
 
 pub use docx::to_html as docx;
 pub use epub::to_html as epub;

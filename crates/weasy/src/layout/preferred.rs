@@ -45,11 +45,7 @@ pub fn content_width(context: &Context, new: &BoxRef, extent: Extent, is_outer: 
         let min = cell_min_width(context, new, is_outer);
         return if extent == Min { min } else { min.max(block_width(context, new, Max, is_outer)) };
     }
-    if new.is_a(BLOCK_CONTAINER)
-        || new.is_kind(Kind::Column)
-        || new.is_kind(Kind::Flex)
-        || new.is_a(GRID_CONTAINER)
-    {
+    if new.is_a(BLOCK_CONTAINER) || new.is_kind(Kind::Column) || new.is_kind(Kind::Flex) || new.is_a(GRID_CONTAINER) {
         return block_width(context, new, extent, is_outer);
     }
     if new.is_kind(Kind::ColumnGroup) {
@@ -212,8 +208,7 @@ fn line_widths(
                 let mut resume_at = Some(0);
                 while let Some(next) = resume_at {
                     text = &text[next..];
-                    let split =
-                        split_first_line(text, &style, context.fonts, max_width, spacing, is_line_start, true);
+                    let split = split_first_line(text, &style, context.fonts, max_width, spacing, is_line_start, true);
                     lines.push(split.width);
                     resume_at = split.resume_at;
                     if is_first_only {
@@ -406,11 +401,12 @@ fn find_table_widths(context: &Context, wrapper: &BoxRef, table: &BoxRef) -> Tab
         .map(|row| {
             let mut origin = None;
             let cells = row.iter().enumerate();
-            cells.map(|(x, cell)| {
-                origin = cell.as_ref().map(|_| x).or(origin);
-                origin
-            })
-            .collect()
+            cells
+                .map(|(x, cell)| {
+                    origin = cell.as_ref().map(|_| x).or(origin);
+                    origin
+                })
+                .collect()
         })
         .collect();
     let mut contributions: HashMap<(usize, u64), f64> = HashMap::new();
@@ -427,7 +423,8 @@ fn find_table_widths(context: &Context, wrapper: &BoxRef, table: &BoxRef) -> Tab
                     let max = columns_max[x];
                     let own = *contributions.entry((cell.address(), max.to_bits())).or_insert_with(|| {
                         let columns = origin..origin + span;
-                        let missing = percentage_contribution(cell) - pysum(percentages[columns.clone()].iter().copied());
+                        let missing =
+                            percentage_contribution(cell) - pysum(percentages[columns.clone()].iter().copied());
                         let others: Vec<f64> =
                             columns.filter(|x| percentages[*x] == 0.0).map(|x| columns_max[x]).collect();
                         let count = others.len().max(1) as f64;
@@ -449,9 +446,8 @@ fn find_table_widths(context: &Context, wrapper: &BoxRef, table: &BoxRef) -> Tab
             groups[x].iter().flatten().chain(cells).any(is_fixed)
         })
         .collect();
-    let percentages: Vec<f64> = (0..width)
-        .map(|x| percentages[x].min(100.0 - pysum(percentages[..x].iter().copied())))
-        .collect();
+    let percentages: Vec<f64> =
+        (0..width).map(|x| percentages[x].min(100.0 - pysum(percentages[..x].iter().copied()))).collect();
 
     for cell in &wide_cells {
         let min = content_width(context, cell, Min, true);

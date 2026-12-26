@@ -10,9 +10,9 @@ use weasy::css::property::Property;
 use weasy::css::style::{Style, Styles};
 use weasy::css::value::{Unit, Value as Css};
 use weasy::dom::{Dom, Id, Kind};
+use weasy::gradient::{Direction, Line, Shape, Size};
 use weasy::layout::background::Background;
 use weasy::layout::borders::Score;
-use weasy::gradient::{Direction, Line, Shape, Size};
 
 use crate::Error;
 

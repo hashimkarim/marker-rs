@@ -13,4 +13,5 @@ pictures.workspace = true
 pyext.workspace = true
 regex.workspace = true
 soup.workspace = true
+xml.workspace = true
 zip.workspace = true

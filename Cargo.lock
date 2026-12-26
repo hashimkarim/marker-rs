@@ -1199,6 +1199,7 @@ dependencies = [
  "pyext",
  "regex",
  "soup",
+ "xml",
  "zip",
 ]
 
@@ -2031,7 +2032,9 @@ dependencies = [
  "libloading",
  "pictures",
  "pyext",
+ "regex",
  "tempfile",
+ "xml",
  "zip",
 ]
 
@@ -2170,6 +2173,10 @@ name = "writeable"
 version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
+
+[[package]]
+name = "xml"
+version = "2.2.1"
 
 [[package]]
 name = "yoke"

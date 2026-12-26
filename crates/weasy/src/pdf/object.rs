@@ -295,11 +295,8 @@ impl Pdf {
             data.push(b'\n');
         }
         let index = index.trim_end();
-        let extra = Dict::new([
-            ("Type", "/ObjStm".into()),
-            ("N", packed.len().into()),
-            ("First", (index.len() + 1).into()),
-        ]);
+        let extra =
+            Dict::new([("Type", "/ObjStm".into()), ("N", packed.len().into()), ("First", (index.len() + 1).into())]);
         let mut content = index.as_bytes().to_vec();
         content.push(b'\n');
         content.append(&mut data);

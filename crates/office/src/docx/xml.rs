@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::Result;
-use crate::xml;
+use ::xml;
 
 const NAMESPACES: &[(&str, &str)] = &[
     ("w", "http://schemas.openxmlformats.org/wordprocessingml/2006/main"),

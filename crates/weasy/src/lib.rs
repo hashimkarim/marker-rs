@@ -9,6 +9,7 @@ pub mod images;
 pub mod layout;
 mod matrix;
 pub mod pdf;
+mod svg;
 pub mod text;
 pub mod url;
 

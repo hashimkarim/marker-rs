@@ -221,10 +221,9 @@ impl Font {
                 new
             };
             let drop_tables = |input| {
-                let mut names = [
-                    b"BASE", b"DSIG", b"EBDT", b"EBLC", b"EBSC", b"GPOS", b"GSUB", b"JSTF", b"LTSH", b"PCLT", b"SVG ",
-                ]
-                .map(tag);
+                let mut names =
+                    [b"BASE", b"DSIG", b"EBDT", b"EBLC", b"EBSC", b"GPOS", b"GSUB", b"JSTF", b"LTSH", b"PCLT", b"SVG "]
+                        .map(tag);
                 names.sort_unstable();
                 let set = (api.hb_subset_input_set)(input, DROP_TABLES);
                 (api.hb_set_add_sorted_array)(set, names.as_ptr(), names.len() as c_uint);

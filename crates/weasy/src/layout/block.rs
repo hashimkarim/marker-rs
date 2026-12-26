@@ -6,9 +6,7 @@ use super::float::{avoid_collisions, clearance, float_layout};
 use super::inline::Lines;
 use super::percent::{Containing, limit_width, resolve_insets, resolve_percentages};
 use super::{Broken, Context, Laid, NextPage, Shared, Waiting, absolute, overflows, remove, replaced};
-use crate::boxes::{
-    BLOCK, BLOCK_LEVEL, BOTTOM, BoxRef, Kind, LEFT, PARENT, RIGHT, Skip, TABLE, TOP, at, first_of,
-};
+use crate::boxes::{BLOCK, BLOCK_LEVEL, BOTTOM, BoxRef, Kind, LEFT, PARENT, RIGHT, Skip, TABLE, TOP, at, first_of};
 use crate::css::property::Property as P;
 use crate::css::style::Style;
 use crate::css::value::Value;
@@ -255,8 +253,7 @@ impl Flow<'_> {
             let list = if is_fixed { &self.waiting.fixed } else { &self.waiting.absolute };
             list.borrow_mut().push(placeholder);
         } else if child.is_floated() {
-            let (new, resume_at) =
-                float_layout(context, child, self.parent, &self.waiting, self.bottom_space, None);
+            let (new, resume_at) = float_layout(context, child, self.parent, &self.waiting, self.bottom_space, None);
             let bottom = new.position_y.get() + new.height.get();
             let fits = !context.overflows_page(self.bottom_space, bottom);
             if self.is_page_empty && self.children.is_empty() || fits || self.parent.is_monolithic() {
@@ -770,8 +767,7 @@ pub fn collapse(margins: &[f64]) -> f64 {
 /// boxes, with those of their first and last children.
 /// See <https://drafts.csswg.org/css-break-3/#possible-breaks>
 pub fn page_break_between(before: Option<&BoxRef>, after: Option<&BoxRef>) -> Rc<str> {
-    let is_parallel =
-        |b: &BoxRef| b.is_a(BLOCK_LEVEL) || b.is_kind(Kind::RowGroup) || b.is_kind(Kind::Row);
+    let is_parallel = |b: &BoxRef| b.is_a(BLOCK_LEVEL) || b.is_kind(Kind::RowGroup) || b.is_kind(Kind::Row);
     let values = |first: Option<&BoxRef>, property, child: fn(&[BoxRef]) -> Option<&BoxRef>| {
         let mut values: Vec<Value> = Vec::new();
         let mut current = first.cloned();
