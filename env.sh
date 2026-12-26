@@ -1,0 +1,13 @@
+# Source this before any work on Prometheus: it keeps builds, downloads and
+# temporary files on the hard disk instead of the system disk.
+export MARKER_RS_DATA="${MARKER_RS_DATA:-/mnt/mir-project/cache/marker-rs}"
+export CARGO_HOME="$MARKER_RS_DATA/cargo-home"
+export CARGO_TARGET_DIR="$MARKER_RS_DATA/target"
+export CARGO_BUILD_JOBS=12
+export UV_CACHE_DIR="$MARKER_RS_DATA/uv"
+export UV_PYTHON_INSTALL_DIR="$MARKER_RS_DATA/uv-python"
+export UV_TOOL_DIR="$MARKER_RS_DATA/tools"
+export HF_HOME="$MARKER_RS_DATA/hf"
+export XDG_CACHE_HOME="$MARKER_RS_DATA/xdg"
+export TMPDIR="$MARKER_RS_DATA/tmp"
+export PATH="$MARKER_RS_DATA/tools/bin:$HOME/.cargo/bin:$PATH"
