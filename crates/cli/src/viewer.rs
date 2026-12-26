@@ -21,6 +21,7 @@ use crate::options::MODES;
 
 /// The longest side of the page image that the browser gets.
 const LARGEST_SIDE: f64 = 1600.0;
+const IMAGE_EXTENSIONS: [&str; 8] = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".tiff", ".tif", ".bmp"];
 /// Older files are forgotten beyond this many.
 const MOST_FILES: usize = 24;
 
@@ -117,7 +118,7 @@ fn dpi(options: &Values) -> Result<f64> {
         Some(Value::Number(n)) => n.as_f64().unwrap_or(150.0),
         Some(Value::String(s)) => match pyext::parse_float(s) {
             Some(dpi) => dpi,
-            None => return invalid(format!("could not convert string to float: {}", crate::click::python_repr(s))),
+            None => return invalid(format!("could not convert string to float: {}", pyext::str_repr(s))),
         },
         Some(_) => return Err("float() argument must be a string or a real number".into()),
     };
@@ -163,7 +164,8 @@ impl Viewer {
         let id = random_id()?;
         let path = self.folder.join(format!("{id}{extension}"));
         std::fs::write(&path, data)?;
-        let pages = match providers::page_count(&path) {
+        let is_image = !is_pdf && IMAGE_EXTENSIONS.contains(&&*extension);
+        let pages = match if is_image { providers::frame_count(&path) } else { providers::page_count(&path) } {
             Ok(pages) => pages.max(1),
             Err(e) => {
                 let _ = std::fs::remove_file(&path);

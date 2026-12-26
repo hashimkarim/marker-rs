@@ -32,7 +32,7 @@ impl Kind {
     }
 
     fn read(&self, text: &str) -> Result<Value, String> {
-        let quoted = || python_repr(text);
+        let quoted = || pyext::str_repr(text);
         Ok(match self {
             Kind::Flag => json!(true),
             Kind::Text | Kind::Path => json!(text),
@@ -50,7 +50,7 @@ impl Kind {
             },
             Kind::Choice(names) if names.contains(&text) => json!(text),
             Kind::Choice(names) => {
-                let names: Vec<String> = names.iter().map(|n| python_repr(n)).collect();
+                let names: Vec<String> = names.iter().map(|n| pyext::str_repr(n)).collect();
                 return Err(format!("{} is not one of {}.", quoted(), names.join(", ")));
             }
         })
@@ -73,27 +73,6 @@ fn digits(text: &str) -> Option<String> {
     let is_digit = |i: usize| bytes.get(i).is_some_and(u8::is_ascii_digit);
     let is_good = |i: usize| bytes[i] != b'_' || i > 0 && is_digit(i - 1) && is_digit(i + 1);
     (0..bytes.len()).all(is_good).then(|| text.replace('_', ""))
-}
-
-/// `repr(text)`
-pub fn python_repr(text: &str) -> String {
-    let quote = if text.contains('\'') && !text.contains('"') { '"' } else { '\'' };
-    let mut out = String::from(quote);
-    for c in text.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if c == quote => out.extend(['\\', c]),
-            c if pyext::is_printable(c) => out.push(c),
-            c if (c as u32) < 0x100 => out += &format!("\\x{:02x}", c as u32),
-            c if (c as u32) < 0x10000 => out += &format!("\\u{:04x}", c as u32),
-            c => out += &format!("\\U{:08x}", c as u32),
-        }
-    }
-    out.push(quote);
-    out
 }
 
 #[derive(Clone, Debug)]

@@ -13,6 +13,7 @@ ftfy.workspace = true
 imgops.workspace = true
 indra.workspace = true
 pdfium.workspace = true
+pictures.workspace = true
 markdown.workspace = true
 pdftext.workspace = true
 pyext.workspace = true

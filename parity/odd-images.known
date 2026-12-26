@@ -1,0 +1,48 @@
+024-p4g.bmp.json: Pillow cannot load a 4-bit BMP whose colours are grays; the port can
+025-p4g.bmp.json: Pillow cannot load a 4-bit BMP whose colours are grays; the port can
+036-cut.bmp.json: Python's message also counts the bytes that were not used
+056-rgb5.psd.json: Pillow reads run-length coded Photoshop files with extra channels from the wrong place; the port from the right one
+065-j2k-RGB.j2k.json: both take the file for a PDF, which fails; the comparison states it differently
+069-j2k-RGBA.j2k.json: both take the file for a PDF, which fails; the comparison states it differently
+073-j2k-L.j2k.json: both take the file for a PDF, which fails; the comparison states it differently
+077-j2k-LA.j2k.json: both take the file for a PDF, which fails; the comparison states it differently
+081-j2k-I16.j2k.json: both take the file for a PDF, which fails; the comparison states it differently
+085-j2k-YCbCr.j2k.json: both take the file for a PDF, which fails; the comparison states it differently
+105-rgb16e-planes.tif.json: Pillow reads uncompressed 16-bit planes as bytes, which gives noise; the port reads them right
+109-rgb8e0-planes.tif.json: Pillow cannot read planes with an extra channel; the port can
+113-rgb16e0-planes.tif.json: Pillow cannot read planes with an extra channel; the port can
+117-rgb8e1-planes.tif.json: Pillow cannot read planes with an extra channel; the port can
+121-rgb16e1-planes.tif.json: Pillow cannot read planes with an extra channel; the port can
+129-rgb16e2-planes.tif.json: Pillow reads uncompressed 16-bit planes as bytes, which gives noise; the port reads them right
+133-rgb8e00-planes.tif.json: Pillow cannot read planes with an extra channel; the port can
+137-rgb8e20-planes.tif.json: Pillow cannot read planes with an extra channel; the port can
+138-rgb8e20-planes8.tif.json: Pillow cannot read planes with an extra channel; the port can
+186-rgb16ep1.tif.json: Pillow does not know big-endian BigTIFF; the port does
+188-rgb16e-planes.tif.json: Pillow reads uncompressed 16-bit planes as bytes, which gives noise; the port reads them right
+192-rgb8e0-planes.tif.json: Pillow cannot read planes with an extra channel; the port can
+196-rgb16e0-planes.tif.json: Pillow cannot read planes with an extra channel; the port can
+200-rgb8e1-planes.tif.json: Pillow cannot read planes with an extra channel; the port can
+202-rgb16e1p1.tif.json: Pillow does not know big-endian BigTIFF; the port does
+204-rgb16e1-planes.tif.json: Pillow cannot read planes with an extra channel; the port can
+212-rgb16e2-planes.tif.json: Pillow reads uncompressed 16-bit planes as bytes, which gives noise; the port reads them right
+216-rgb8e00-planes.tif.json: Pillow cannot read planes with an extra channel; the port can
+218-rgb8e20p2.tif.json: Pillow does not know big-endian BigTIFF; the port does
+220-rgb8e20-planes.tif.json: Pillow cannot read planes with an extra channel; the port can
+221-rgb8e20-planes8.tif.json: Pillow cannot read planes with an extra channel; the port can
+223-wide16f1p1c1.tif.json: Pillow enlarges big-endian 16-bit images as if they were little-endian; the port does it right
+231-wide32f3p1c8.tif.json: Pillow swaps the bytes of compressed big-endian floats twice; the port does it right
+270-rgb-zstd.tif.json: TIFF with Zstandard or LZMA compression is not supported
+271-rgb-lzma.tif.json: TIFF with Zstandard or LZMA compression is not supported
+275-l-zstd.tif.json: TIFF with Zstandard or LZMA compression is not supported
+276-l-lzma.tif.json: TIFF with Zstandard or LZMA compression is not supported
+280-cmyk-zstd.tif.json: TIFF with Zstandard or LZMA compression is not supported
+281-cmyk-lzma.tif.json: TIFF with Zstandard or LZMA compression is not supported
+285-ycbcr-zstd.tif.json: TIFF with Zstandard or LZMA compression is not supported
+286-ycbcr-lzma.tif.json: TIFF with Zstandard or LZMA compression is not supported
+290-lab-zstd.tif.json: TIFF with Zstandard or LZMA compression is not supported
+291-lab-lzma.tif.json: TIFF with Zstandard or LZMA compression is not supported
+296-cut.gif.json: Python's message also counts the bytes that were not used
+300-cut.tif.json: Python's message also counts the bytes that were not used
+303-header.jp2.json: both take the file for a PDF, which fails; the comparison states it differently
+304-cut.psd.json: Python's message also counts the bytes that were not used
+310-rubbish-inside.jpg.json: the JPEG data is damaged, and libjpeg-turbo and mozjpeg guess differently behind the damage

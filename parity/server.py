@@ -3,6 +3,8 @@
   python parity/server.py <reference-url> <port-url> <folder with PDFs>
 """
 import json
+import os
+import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -68,6 +70,9 @@ cases += [("POST", "/marker/upload", {"data": {"mode": "fast"}}), ("POST", "/mar
 for body, name in [(data, "document.pdf"), (data, "d%C3%A9j%C3%A0%20vu.pdf"), (data, None), (data, "x"), (data, "a/b.PDF"), (b"", "a.pdf"),
                    (b"text", "a.txt"), (b"text", "a.pdf"), (b"text", "b"), (b"0" * 3000001, "a.pdf")]:
     cases.append(("POST", "/upload", {"data": body, "headers": {"X-Filename": name} if name else {}}))
+images = Path(os.environ["MARKER_RS_DATA"], "bench/images")
+for name in ("900-frames.gif", "902-frames.tif", "912-wrong-name.jpg", "910-cut.jpg"):
+    cases.append(("POST", "/upload", {"data": (images / name).read_bytes(), "headers": {"X-Filename": name}}))
 
 
 def page(which, number, **options):
@@ -85,6 +90,8 @@ page(one, -1)
 page(one, "0", dpi=0)
 page(one, 0.5)
 page(None, 0)
+page(images / "912-wrong-name.jpg", 0, mode="fast")
+page(images / "902-frames.tif", 1, mode="fast")
 cases += [("POST", "/page", {"json": {"id": 5, "opts": 3}}), ("POST", "/page", {"json": {"id": "none", "n": True}})]
 
 
@@ -107,6 +114,8 @@ def ask(base, case):
         if "id" in value and "filename" in value:
             assert len(value["id"]) == 12
             value["id"] = "id"
+        if "error" in value:  # both names are random
+            value["error"] = re.sub(r"marker_viewer_\w+/[0-9a-f]{12}\.", "folder/id.", str(value["error"]))
     return answer.status_code, kind, value
 
 

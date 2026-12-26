@@ -65,9 +65,13 @@ def main():
     parser.add_argument("--tol", type=float, default=0.0)
     parser.add_argument("--show", type=int, default=3)
     parser.add_argument("--differing", type=Path, help="write the names of the files that differ here")
+    parser.add_argument("--known", type=Path, help="files that must differ, each with its reason: `name: reason`")
     args = parser.parse_args()
+    known = {}
+    if args.known:
+        known = dict(line.split(": ", 1) for line in args.known.read_text().splitlines() if ": " in line)
     files = sorted(p.relative_to(args.reference) for p in args.reference.rglob("*.json"))
-    same = values = 0
+    same = values = known_seen = 0
     worst = 0.0
     differing = []
     jobs = [(args.reference / rel, args.port / rel, args.tol, args.show) for rel in files]
@@ -75,15 +79,23 @@ def main():
         for rel, (lines, count, delta, bad) in zip(files, pool.map(compare, jobs)):
             values += count
             worst = max(worst, delta)
+            if str(rel) in known:
+                known_seen += bad
+                if not bad:
+                    print(f"{rel}: equal, but listed as known to differ")
+                continue
             same += not bad
             if bad:
                 differing.append(f"{rel}\n")
             if lines:
                 print(rel, *lines, sep="\n")
+    files = [f for f in files if str(f) not in known]
+    if known:
+        print(f"{known_seen}/{len(known)} files differ for the reasons in {args.known}")
     print(f"{same}/{len(files)} files equal, {values} values, tolerance {args.tol}, largest accepted delta {worst}")
     if args.differing:
         args.differing.write_text("".join(differing))
-    return 0 if files and same == len(files) else 1
+    return 0 if files and same == len(files) and known_seen == len(known) else 1
 
 
 if __name__ == "__main__":

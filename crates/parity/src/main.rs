@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
-fn pdfs(root: &Path) -> Vec<PathBuf> {
+fn files(root: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut stack = vec![root.to_owned()];
     while let Some(dir) = stack.pop() {
@@ -20,7 +20,7 @@ fn pdfs(root: &Path) -> Vec<PathBuf> {
             let path = entry.path();
             if path.is_dir() {
                 stack.push(path);
-            } else if path.extension().is_some_and(|e| e == "pdf") {
+            } else {
                 out.push(path);
             }
         }
@@ -142,6 +142,16 @@ fn provider(path: &Path) -> Result<Value, Error> {
         })
     };
     Ok(ids.iter().enumerate().map(page).collect())
+}
+
+fn images(path: &Path) -> Result<Value, Error> {
+    let p = marker::providers::open(path, &marker::config::Config::new())?;
+    let (low, high) = (p.images(&[0], 96.0)?, p.images(&[0], 192.0)?);
+    Ok(json!({
+        "bbox": p.page_bbox(0).0,
+        "frames": marker::providers::frame_count(path)?,
+        "images": [image_sum(&low[0]), image_sum(&high[0])],
+    }))
 }
 
 /// CRC-32 of bytes.
@@ -352,6 +362,7 @@ fn main() -> Result<(), Error> {
         "pdftext" => pdftext,
         "indra" => indra,
         "provider" => provider,
+        "images" => images,
         "debug" => debug,
         "no_ocr" => |path: &Path| document(path, mode("no_ocr")),
         "fast" => |path: &Path| document(path, mode("fast")),
@@ -365,7 +376,7 @@ fn main() -> Result<(), Error> {
         _ => return Err(format!("unknown stage {stage}").into()),
     };
     let (input, output) = (Path::new(input), Path::new(output));
-    let mut paths = if input.is_file() { vec![input.to_owned()] } else { pdfs(input) };
+    let mut paths = if input.is_file() { vec![input.to_owned()] } else { files(input) };
     paths.sort_by_key(|p| std::cmp::Reverse(p.metadata().map_or(0, |m| m.len())));
     // PDFium's answers can depend on the documents a process opened before
     let alone = std::env::var_os("PARITY_ALONE").is_some() && !input.is_file();
@@ -380,7 +391,8 @@ fn main() -> Result<(), Error> {
                         std::fs::write(output, serde_json::to_vec(&value).unwrap()).unwrap();
                         continue;
                     }
-                    let dest = output.join(path.strip_prefix(input).unwrap()).with_extension("json");
+                    let name = path.strip_prefix(input).unwrap().to_string_lossy();
+                    let dest = output.join(format!("{}.json", name.strip_suffix(".pdf").unwrap_or(&name)));
                     std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
                     if alone {
                         let mut command = std::process::Command::new(std::env::current_exe().unwrap());

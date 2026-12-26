@@ -121,6 +121,22 @@ def provider(path):
     return pages
 
 
+@stage
+def images(path):
+    """Image files as Marker gets them, by its choice of provider."""
+    from marker.providers.registry import provider_from_filepath
+
+    provider = provider_from_filepath(str(path))
+    assert provider.__name__ == "ImageProvider", provider.__name__
+    try:
+        p = provider(str(path))
+        low, high = image_sum(p.get_images([0], 96)[0]), image_sum(p.get_images([0], 192)[0])
+        frames = getattr(p.images[0], "n_frames", 1)
+        return {"bbox": p.get_page_bbox(0).polygon, "frames": frames, "images": [low, high]}
+    except Exception as e:
+        return {"error": str(e)}
+
+
 # Fields of a block that some step sets, with their value when none did.
 BLOCK_FIELDS = {
     "text_extraction_method": None, "structure": None, "ignore_for_output": False, "removed": False, "html": None,
@@ -336,13 +352,14 @@ def run_one(job):
     try:
         value = STAGES[name](pdf)
     except Exception as e:
-        value = {"error": f"{type(e).__name__}: {e}"}
+        value = {"error": str(e)}
     out.write_text(json.dumps(value, ensure_ascii=False, default=lambda o: o.tolist()))
 
 
 def main():
     name, source, dest = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
-    jobs = [(name, pdf, (dest / pdf.relative_to(source)).with_suffix(".json")) for pdf in source.rglob("*.pdf")]
+    paths = [p for p in source.rglob("*") if p.is_file()]
+    jobs = [(name, p, dest / (str(p.relative_to(source)).removesuffix(".pdf") + ".json")) for p in paths]
     jobs.sort(key=lambda job: -job[1].stat().st_size)  # long documents first
     # PDFium's answers can depend on the documents a process opened before
     alone = 1 if os.environ.get("PARITY_ALONE") else None

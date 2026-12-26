@@ -31,7 +31,7 @@ until curl -sf "http://127.0.0.1:$port/health" > /dev/null; do sleep 0.2; done
 export INDRA_OCR_MODEL_DIR=$(echo "$D"/hf/hub/models--datalab-to--indra-ocr/snapshots/*) PARITY_JOBS=${PARITY_JOBS:-3}
 for corpus in ${CORPORA:-docs olmocr}; do
   in=$D/bench/docs; [[ $corpus == olmocr ]] && in=$D/bench/olmocr/pdfs
-  [[ $corpus == sub10 ]] && in=$D/bench/sub10
+  [[ $corpus == docs || $corpus == olmocr ]] || in=$D/bench/$corpus
   ref=$D/stages/ref/$stage-$answers/$corpus rs=$D/stages/rs/$stage-$answers/$corpus
   if [[ ${REF:-0} == 1 || ! -d $ref ]]; then
     nice "$py" "$here/reference.py" "$stage" "$in" "$ref" 2> "$D/tmp/surya-$stage-py.log"

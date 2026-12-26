@@ -7,7 +7,8 @@ repeat_alone() { # stage corpus-dir list-of-differing-files work-dir [compare.py
   rm -rf "$alone"; mkdir -p "$alone"
   while read -r name; do
     mkdir -p "$alone/in/$(dirname "$name")"
-    ln -s "$corpus/${name%.json}.pdf" "$alone/in/${name%.json}.pdf"
+    local file=${name%.json}; [[ -e $corpus/$file ]] || file+=.pdf
+    ln -s "$corpus/$file" "$alone/in/$file"
   done < "$list"
   PARITY_ALONE=1 nice "$MARKER_RS_DATA/envs/marker/bin/python" "$here/reference.py" "$stage" "$alone/in" "$alone/ref"
   PARITY_ALONE=1 nice "$MARKER_RS_DATA/target/release/parity" "$stage" "$alone/in" "$alone/rs"

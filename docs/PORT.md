@@ -90,12 +90,13 @@ Work in this order, finishing each with its comparison before the next:
 | The same with a real server: `balanced` with llama.cpp's answers | done | `parity/surya.sh balanced real`: 10/10, 5/5 documents and 210/210 pages equal (one in a process of its own), tolerance 0, when both sides get the same answers |
 | Language model processors (table, table merge, form, complex region, image description, equation, handwriting, math block, section headers, page correction) and services (Gemini, Vertex, Claude, OpenAI, Azure, OpenRouter, Ollama) | done with made-up answers; no real service was used | `parity/llm.sh <service> <mode>`: a stand-in HTTP server answers both sides. Request bodies, schemas and headers come from the Python clients' real requests. `fast` with every service: 10/10 documents equal. `vllm` with Gemini, Vertex, Claude, OpenAI and OpenRouter: 210/210 pages equal; tolerance 0; the same questions |
 | Debug processor | done | `parity/stage.sh debug`: 2/2 documents and 210/210 pages equal in `blocks.json` and page images; the drawn text differs, see below |
-| Images, DOCX, PPTX, XLSX, HTML, EPUB | not started | |
+| Image files (`pictures`): PNG, JPEG, GIF, WebP, BMP, TIFF, ICO, PSD, JPEG 2000 in all of Pillow's colour modes; choice of the provider by content | done; AVIF not yet | `parity/images.sh`: 117/117 ordinary files equal at both resolutions; of 327 files in rare layouts 279 equal, 48 differ for the reasons in `parity/odd-images.known`. `parity/files.sh $MARKER_RS_DATA/bench/images no_ocr fast` and `CORPORA=images parity/surya.sh balanced made-up`: 117/117 equal, tolerance 0 |
+| DOCX, PPTX, XLSX, HTML, EPUB | not started | |
 | Table and OCR converters | done | `parity/stage.sh table`, `parity/stage.sh ocr` (`fast`), `parity/surya.sh table_balanced made-up`, `parity/surya.sh ocr_balanced made-up`: 5/5 documents and 210/210 pages equal in each, tolerance 0 |
 | Command lines: Click's rules, messages and help pages, the options of all classes, `ConfigParser` | done | `parity/calls.sh command`: 4000/4000 random command lines and 12/12 help pages equal |
 | `marker` and `marker_single`: files, folders, chunks of a batch, skipping, workers, skill, output files | done | `parity/commands.sh`: all 17 cases equal: every output file byte by byte, standard output, usage errors, exit codes |
 | `repr(float)` and pydantic's floats | done | `parity/calls.sh floats`: 199952/199952 equal |
-| `marker_server` and `marker_gui`: the HTTP interface and the web viewer | done except image uploads | `parity/server.sh`: 73/74 answers equal |
+| `marker_server` and `marker_gui`: the HTTP interface and the web viewer | done | `parity/server.sh`: 80/80 answers equal |
 
 ### Out of scope in Surya
 
@@ -134,6 +135,10 @@ Marker never reaches these, so they are not ported:
   in the order its threads finish, so Python does not always agree with itself.
   The port gives Python's result with one thread (`OMP_NUM_THREADS=1`), which
   the comparison uses.
+- **Some image files work that Python cannot read,** such as TIFF planes with
+  an extra channel, 4-bit BMP grays and big-endian BigTIFF; files that Pillow
+  decodes to noise are decoded right. TIFF with Zstandard or LZMA compression
+  is not supported. `parity/odd-images.known` lists every case.
 - **Debug images are drawn.** Pillow stops with `raqm_layout() failed` when the
   text of a line ends in a newline, and so does Python with `--debug`. The port
   draws the image. Boxes are the same; the labels are drawn by another
