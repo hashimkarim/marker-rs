@@ -240,6 +240,11 @@ impl Converter {
         Ok(Converter { kind, config, models, format, processors, llm })
     }
 
+    /// The mode, also if it was left to the machine.
+    pub fn mode(&self) -> &str {
+        self.config.get("mode").and_then(|m| m.as_str()).unwrap_or_default()
+    }
+
     /// The document after every step; `after` sees it after each one.
     pub fn build(&self, path: &Path, mut after: impl FnMut(&str, &Document)) -> Result<Document> {
         let config = &self.config;
@@ -251,7 +256,7 @@ impl Converter {
             builder.disable_ocr = true;
         }
         let (line, ocr) = (LineBuilder::new(config)?, OcrBuilder::new(config)?);
-        let mut document = builder.build(provider, &self.models, &layout, &line, &ocr)?;
+        let mut document = builder.build(provider, &self.models, &layout, &line, &ocr, &mut after)?;
         after("DocumentBuilder", &document);
         match self.kind {
             Kind::Document => {

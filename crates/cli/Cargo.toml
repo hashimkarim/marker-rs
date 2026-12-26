@@ -18,12 +18,25 @@ path = "src/bin/marker.rs"
 name = "marker_single"
 path = "src/bin/marker_single.rs"
 
+[[bin]]
+name = "marker_server"
+path = "src/bin/marker_server.rs"
+
+[[bin]]
+name = "marker_gui"
+path = "src/bin/marker_gui.rs"
+
 [dependencies]
+axum.workspace = true
+base64.workspace = true
 ctrlc.workspace = true
 fancy-regex.workspace = true
 imgops.workspace = true
 libc.workspace = true
 marker.workspace = true
 pyext.workspace = true
+ring.workspace = true
 serde_json.workspace = true
 surya.workspace = true
+tempfile.workspace = true
+tokio.workspace = true

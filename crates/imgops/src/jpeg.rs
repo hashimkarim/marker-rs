@@ -1,4 +1,4 @@
-//! The JPEG files that Pillow writes by default: baseline, quality 75, colour
+//! The JPEG files that Pillow writes by default: baseline, colour
 //! at half the resolution, compressed as libjpeg-turbo does it.
 
 use crate::Rgb;
@@ -254,7 +254,14 @@ impl Bits {
 
 /// `image.save(..., "JPEG")`. The image must have pixels.
 pub fn encode_jpeg(image: &Rgb) -> Vec<u8> {
-    let quant = QUANT.map(|table| table.map(|q| ((q * 50 + 50) / 100).clamp(1, 255)));
+    encode_jpeg_quality(image, 75)
+}
+
+/// `image.save(..., "JPEG", quality=quality)`
+pub fn encode_jpeg_quality(image: &Rgb, quality: u32) -> Vec<u8> {
+    let quality = quality.clamp(1, 100);
+    let percent = if quality < 50 { 5000 / quality } else { 200 - 2 * quality };
+    let quant = QUANT.map(|table| table.map(|q| ((q * percent + 50) / 100).clamp(1, 255)));
     let mut out = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00".to_vec();
     for (i, table) in quant.iter().enumerate() {
         out.extend([0xff, 0xdb, 0, 67, i as u8]);

@@ -41,6 +41,11 @@ pub trait Provider {
     }
 }
 
+/// How many pages a file has.
+pub fn page_count(path: &Path) -> Result<usize> {
+    Ok(open(path, &Config::new())?.page_range().len())
+}
+
 /// Opens a file with the provider for its format.
 pub fn open(path: &Path, config: &Config) -> Result<Rc<dyn Provider>> {
     Ok(Rc::new(PdfFile::open(path, config)?))

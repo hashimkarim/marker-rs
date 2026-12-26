@@ -8,6 +8,7 @@ mod surya;
 
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use imgops::Rgb;
 
@@ -43,11 +44,12 @@ impl Reader {
     }
 }
 
-/// The models of a conversion.
+/// The models of a conversion. Clones, for other threads, share them.
+#[derive(Clone)]
 pub struct Models {
     pub indra: Indra,
     /// The vision-language model on an inference server.
-    pub surya: ::surya::Manager,
+    pub surya: Arc<::surya::Manager>,
 }
 
 impl Models {
@@ -55,7 +57,7 @@ impl Models {
     /// `indra_dir` holds Indra's files if they are not in the usual place.
     pub fn new(indra_dir: Option<PathBuf>) -> Result<Self> {
         let surya = ::surya::Manager::new(None, ::surya::Settings::from_env()?)?;
-        Ok(Models { indra: Indra::new(indra_dir), surya })
+        Ok(Models { indra: Indra::new(indra_dir), surya: Arc::new(surya) })
     }
 
     pub fn surya_layout(&self, images: &[Rc<Rgb>]) -> Result<Vec<LayoutResult>> {

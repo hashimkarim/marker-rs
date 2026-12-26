@@ -3,11 +3,15 @@
 pub mod batch;
 pub mod click;
 pub mod config;
+mod fields;
 pub mod options;
+pub mod server;
 pub mod single;
+mod viewer;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::{Mutex, PoisonError};
 
 use marker::Result;
 
@@ -22,11 +26,14 @@ pub const EXTENSIONS: [&str; 15] = [
     ".htm", ".epub",
 ];
 
-/// Whether a file name has one of them.
-pub fn is_supported(name: &str) -> bool {
-    let name = name.to_lowercase();
-    EXTENSIONS.iter().any(|ext| name.len() > ext.len() && name.ends_with(ext))
+/// `os.path.splitext(name)[1].lower()`
+pub fn extension(name: &str) -> String {
+    let start = name.len() - name.trim_start_matches('.').len();
+    name.rfind('.').filter(|i| *i > start).map_or(String::new(), |dot| name[dot..].to_lowercase())
 }
+
+/// Folders to delete if a signal ends this process.
+static TEMPORARY: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
 /// Runs a command to its end and stops what it started.
 pub fn run(command: fn() -> Command, action: fn(Option<String>, Values) -> Result<()>) -> ExitCode {
@@ -82,6 +89,9 @@ fn stop_on_signal() {
     let set = ctrlc::set_handler(|| {
         batch::stop_workers();
         surya::shut_down();
+        for folder in TEMPORARY.lock().unwrap_or_else(PoisonError::into_inner).iter() {
+            let _ = std::fs::remove_dir_all(folder);
+        }
         std::process::exit(130);
     });
     if let Err(e) = set {

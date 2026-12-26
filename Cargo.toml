@@ -21,6 +21,7 @@ marker-cli = { path = "crates/cli" }
 indra = { path = "crates/indra" }
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-24"] }
 ab_glyph = "0.2"
+axum = { version = "0.8", default-features = false, features = ["http1", "multipart", "tokio"] }
 base64 = "0.22"
 libc = "0.2"
 libwebp-sys = "0.14"
@@ -28,6 +29,8 @@ png = "0.18"
 regex = "1"
 ring = "0.17"
 surya = { path = "crates/surya" }
+tempfile = "3"
+tokio = { version = "1", features = ["net", "rt-multi-thread", "sync"] }
 ureq = { version = "3", default-features = false, features = ["rustls", "gzip", "json"] }
 unicode-normalization = "0.1"
 zip = { version = "2", default-features = false, features = ["deflate"] }

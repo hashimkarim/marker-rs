@@ -13,7 +13,7 @@ mod webp;
 
 pub use components::{Component, connected_components};
 pub use ink::{ink, is_blank};
-pub use jpeg::encode_jpeg;
+pub use jpeg::{encode_jpeg, encode_jpeg_quality};
 pub use lanczos::resize_lanczos;
 pub use morph::{dilate, open, otsu_level};
 pub use resize::{resize_area, resize_linear, shrink_area, widen_linear_f32};

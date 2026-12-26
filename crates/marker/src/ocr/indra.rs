@@ -1,9 +1,10 @@
 //! Indra as Marker uses it: layout for pages with text, whole pages, single
 //! regions, and tables from text.
 
-use std::cell::{OnceCell, RefCell};
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::{Arc, OnceLock};
 
 use imgops::{Gray, Rgb, rgb_to_l};
 use indra::{BLOCK_CLASSES, Box5, Ocr, State};
@@ -24,10 +25,11 @@ const MATH_FONTS: [&str; 11] =
 const MATH_COMMANDS: [&str; 9] =
     ["\\min", "\\max", "\\sum", "\\int", "\\mathbf", "\\mathcal", "\\mathbb", "\\frac", "$$"];
 
-/// Indra's models, loaded when they are first needed.
+/// Indra's models, loaded when they are first needed. Clones share them.
 pub struct Indra {
     dir: Option<PathBuf>,
-    ocr: OnceCell<Ocr>,
+    ocr: Arc<OnceLock<Ocr>>,
+    /// What one page leaves for the next, which clones do not share.
     state: RefCell<State>,
 }
 
@@ -133,10 +135,16 @@ impl Pieces {
     }
 }
 
+impl Clone for Indra {
+    fn clone(&self) -> Self {
+        Indra { dir: self.dir.clone(), ocr: self.ocr.clone(), state: RefCell::default() }
+    }
+}
+
 impl Indra {
     /// `dir` holds the models; without it they are looked up when needed.
     pub fn new(dir: Option<PathBuf>) -> Self {
-        Indra { dir, ocr: OnceCell::new(), state: RefCell::default() }
+        Indra { dir, ocr: Arc::default(), state: RefCell::default() }
     }
 
     fn ocr(&self) -> Result<&Ocr> {

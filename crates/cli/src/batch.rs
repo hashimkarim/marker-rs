@@ -40,8 +40,11 @@ fn discover(path: &Path, recursive: bool) -> Result<Vec<PathBuf>> {
     let mut entries: Vec<PathBuf> = std::fs::read_dir(path)?.map(|e| Ok(e?.path())).collect::<Result<_>>()?;
     entries.retain(|p| !name(p).starts_with('.'));
     entries.sort();
-    let mut files: Vec<PathBuf> =
-        entries.iter().filter(|p| crate::is_supported(&name(p)) && p.is_file()).cloned().collect();
+    let mut files: Vec<PathBuf> = entries
+        .iter()
+        .filter(|p| crate::EXTENSIONS.contains(&&*crate::extension(&name(p))) && p.is_file())
+        .cloned()
+        .collect();
     // Like `os.walk`, without following links to folders.
     for folder in entries.iter().filter(|p| recursive && p.is_dir() && !p.is_symlink()) {
         // A folder that cannot be read has no files.

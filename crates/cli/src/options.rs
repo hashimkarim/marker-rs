@@ -153,7 +153,7 @@ fn command(name: &'static str, help: &'static str, argument: &'static str, mut o
     options.extend(skill());
     options.extend(common());
     options.extend(class_options(&options));
-    Command { name, help, argument: Some(argument), options }
+    Command { name, help, has_version: true, argument: Some(argument), options }
 }
 
 pub fn marker_single() -> Command {
@@ -182,4 +182,33 @@ pub fn marker() -> Command {
             Opt::new("workers", Kind::Int, "Number of worker processes to use. Set automatically by default, but can be overridden."),
         ],
     )
+}
+
+pub fn marker_server() -> Command {
+    Command {
+        name: "marker_server",
+        help: "",
+        has_version: false,
+        argument: None,
+        options: vec![
+            Opt::new("port", Kind::Int, "Port to run the server on").default(8000),
+            Opt::new("host", Kind::Text, "Host to run the server on").default("127.0.0.1"),
+        ],
+    }
+}
+
+pub fn marker_gui() -> Command {
+    Command {
+        name: "marker_gui",
+        help: "Launch the Marker interactive web viewer.",
+        has_version: true,
+        argument: None,
+        options: vec![
+            Opt::new("port", Kind::Int, "Port to run the viewer on").default(8000),
+            Opt::new("host", Kind::Text, "Host to bind the viewer to").default("127.0.0.1"),
+            Opt::new("dpi", Kind::Int, "Initial render resolution (DPI)").default(150),
+            Opt::new("max-pages", Kind::Int, "Initial page limit per document").default(20),
+            Opt::new("mode", Kind::Choice(&MODES[..5]), "Initial conversion mode").default("auto"),
+        ],
+    }
 }

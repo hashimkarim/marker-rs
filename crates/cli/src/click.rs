@@ -76,7 +76,7 @@ fn digits(text: &str) -> Option<String> {
 }
 
 /// `repr(text)`
-fn python_repr(text: &str) -> String {
+pub fn python_repr(text: &str) -> String {
     let quote = if text.contains('\'') && !text.contains('"') { '"' } else { '\'' };
     let mut out = String::from(quote);
     for c in text.chars() {
@@ -143,6 +143,7 @@ impl Opt {
 pub struct Command {
     pub name: &'static str,
     pub help: &'static str,
+    pub has_version: bool,
     /// The argument as the help page shows it.
     pub argument: Option<&'static str>,
     pub options: Vec<Opt>,
@@ -187,7 +188,7 @@ impl Command {
     fn all_options(&self) -> Vec<Opt> {
         let version = Opt::new("version", Kind::Flag, "Show the version and exit.");
         let help = Opt::new("help", Kind::Flag, "Show this message and exit.");
-        std::iter::once(version).chain(self.options.iter().cloned()).chain([help]).collect()
+        self.has_version.then_some(version).into_iter().chain(self.options.iter().cloned()).chain([help]).collect()
     }
 
     /// An error with the usage lines.
@@ -294,7 +295,10 @@ impl Command {
     }
 
     pub fn help_page(&self, width: usize) -> String {
-        let mut out = self.usage(width) + "\n\n";
+        let mut out = self.usage(width) + "\n";
+        if !self.help.is_empty() {
+            out.push('\n');
+        }
         for line in wrap(self.help, width, "  ", "  ") {
             out += &(line + "\n");
         }

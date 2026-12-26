@@ -295,7 +295,7 @@ fn document(path: &Path, config: marker::config::Config) -> Result<Value, Error>
     let mut steps = Vec::new();
     let mut last: std::collections::HashMap<String, Value> = Default::default();
     let mut after = |name: &str, document: &marker::schema::Document| {
-        if service.is_none() && name.starts_with("LLM") {
+        if name == "LayoutBuilder" || service.is_none() && name.starts_with("LLM") {
             return;
         }
         let mut changed = serde_json::Map::new();

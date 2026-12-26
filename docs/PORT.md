@@ -20,7 +20,8 @@ Everything marker-pdf 2.2.1 does for a user:
   metadata.
 - **LLM services:** each one in `marker/services`.
 - **Interface:** the CLI commands, their options and config files, and the
-  HTTP server. The Streamlit viewer is out of scope.
+  HTTP server. (Version 2.2.1 has no Streamlit viewer any more: its viewer is a
+  page of the HTTP server, and is ported.)
 
 Work in this order, finishing each with its comparison before the next:
 
@@ -90,7 +91,11 @@ Work in this order, finishing each with its comparison before the next:
 | Language model processors (table, table merge, form, complex region, image description, equation, handwriting, math block, section headers, page correction) and services (Gemini, Vertex, Claude, OpenAI, Azure, OpenRouter, Ollama) | done with made-up answers; no real service was used | `parity/llm.sh <service> <mode>`: a stand-in HTTP server answers both sides. Request bodies, schemas and headers come from the Python clients' real requests. `fast` with every service: 10/10 documents equal. `vllm` with Gemini, Vertex, Claude, OpenAI and OpenRouter: 210/210 pages equal; tolerance 0; the same questions |
 | Debug processor | done | `parity/stage.sh debug`: 2/2 documents and 210/210 pages equal in `blocks.json` and page images; the drawn text differs, see below |
 | Images, DOCX, PPTX, XLSX, HTML, EPUB | not started | |
-| Table and OCR converters, configuration, CLI commands, server | not started | |
+| Table and OCR converters | done | `parity/stage.sh table`, `parity/stage.sh ocr` (`fast`), `parity/surya.sh table_balanced made-up`, `parity/surya.sh ocr_balanced made-up`: 5/5 documents and 210/210 pages equal in each, tolerance 0 |
+| Command lines: Click's rules, messages and help pages, the options of all classes, `ConfigParser` | done | `parity/calls.sh command`: 4000/4000 random command lines and 12/12 help pages equal |
+| `marker` and `marker_single`: files, folders, chunks of a batch, skipping, workers, skill, output files | done | `parity/commands.sh`: all 17 cases equal: every output file byte by byte, standard output, usage errors, exit codes |
+| `repr(float)` and pydantic's floats | done | `parity/calls.sh floats`: 199952/199952 equal |
+| `marker_server` and `marker_gui`: the HTTP interface and the web viewer | done except image uploads | `parity/server.sh`: 73/74 answers equal |
 
 ### Out of scope in Surya
 
@@ -145,3 +150,16 @@ Marker never reaches these, so they are not ported:
   metadata server work. External account, impersonated and GDCH credentials are
   not supported: they are separate sign-in systems of Google's library that
   Marker does not mention.
+- **Only Marker's own classes** can be named in `--processors`,
+  `--converter_cls` and `--llm_service`; a Python class of the user's cannot be
+  loaded.
+- **Default output folder.** Python writes to `conversion_results` next to its
+  installed packages, the port to `conversion_results` in the working folder.
+  `OUTPUT_DIR` changes it for both.
+- **A crashed worker** fails the file it had, and another takes its place.
+  Python's pool waits forever.
+- **No progress bars** except one for the files of a batch.
+- **`marker_gui`** reads its options by the rules of the other commands, so an
+  unknown option is an error.
+- **The HTTP server** reports broken JSON with the same status and position but
+  its own words. It converts up to 8 documents at a time.

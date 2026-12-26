@@ -22,6 +22,8 @@ settings! {
 }
 
 impl DocumentBuilder {
+    /// `after` is told when the layout is known, before pages are read.
+    #[allow(clippy::too_many_arguments)]
     pub fn build(
         &self,
         provider: Rc<dyn Provider>,
@@ -29,16 +31,19 @@ impl DocumentBuilder {
         layout: &LayoutBuilder,
         line: &LineBuilder,
         ocr: &OcrBuilder,
+        after: &mut impl FnMut(&str, &Document),
     ) -> Result<Document> {
         let disable_ocr = self.disable_ocr || self.mode == "no_ocr";
         let mut document = self.pages(provider.clone())?;
         if !disable_ocr && layout.force_layout_block.is_none() && ocr.reads_pdf_with_indra(&*provider) {
+            after("LayoutBuilder", &document);
             ocr.read_pdf(&mut document, &*provider, models)?;
             return Ok(document);
         }
         layout.build(&mut document, &*provider, models)?;
         line.build(&mut document, &*provider)?;
         self.render_highres(&document, &*provider)?;
+        after("LayoutBuilder", &document);
         if !disable_ocr {
             ocr.build(&mut document, &*provider, models)?;
         }
