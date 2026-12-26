@@ -24,6 +24,15 @@ fn call(name: &str, args: &[Value]) -> Option<Value> {
         }
         "cleanup" => markdownify::cleanup(text(0)).into(),
         "fix_text" => ftfy::fix_text(text(0)).into(),
+        "fix_latex" => marker::processors::fix_latex(text(0)).into(),
+        "clean_html" => marker::builders::clean_html(text(0)).into(),
+        "garble" => json!(marker::builders::score_text_garble(text(0))),
+        "non_latin" => marker::builders::has_non_latin_script(text(0)).into(),
+        "ratio" => json!(marker::processors::fuzz_ratio(text(0), text(1))),
+        "headings" => {
+            let heights: Vec<f64> = args[0].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+            json!(marker::processors::bucket_headings(&heights, 4, 0.25))
+        }
         _ => panic!("no function {name}"),
     })
 }

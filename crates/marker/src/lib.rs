@@ -1,9 +1,16 @@
 //! Marker 2.2.1: converts documents to Markdown, JSON, HTML and chunks.
 
+pub mod builders;
 pub mod config;
+pub mod converter;
+pub mod log;
+pub mod ocr;
+pub mod processors;
 pub mod providers;
+pub mod pyjson;
 pub mod renderers;
 pub mod schema;
+pub mod table_recon;
 pub mod util;
 
 pub type Error = Box<dyn std::error::Error + Send + Sync>;

@@ -121,13 +121,125 @@ def provider(path):
     return pages
 
 
+# Fields of a block that some step sets, with their value when none did.
+BLOCK_FIELDS = {
+    "text_extraction_method": None, "structure": None, "ignore_for_output": False, "removed": False, "html": None,
+    "has_continuation": False, "blockquote": False, "blockquote_level": 0, "heading_level": None,
+    "list_indent_level": 0, "code": None, "has_superscript": False, "ref": None,
+}
+
+
+def block_state(block):
+    out = {"polygon": block.polygon.polygon, "source": block.source}
+    for name, default in BLOCK_FIELDS.items():
+        value = getattr(block, name, default)
+        if name == "code" and isinstance(value, bool):
+            continue  # spans have a flag of that name
+        if value != default:
+            out[name] = [str(v) for v in value] if name == "structure" else value
+    return out
+
+
+@functools.cache
+def converter(mode, renderer="markdown.MarkdownRenderer"):
+    from marker.converters.pdf import PdfConverter
+    from marker.models import create_model_dict
+
+    return PdfConverter(create_model_dict(), renderer=f"marker.renderers.{renderer}", config={"mode": mode})
+
+
+def without_images(block):
+    """A JSON block with checksums for its pictures."""
+    import zlib
+
+    if block.get("images"):
+        block["images"] = {k: zlib.crc32(v.encode()) for k, v in block["images"].items()}
+    for child in block.get("children") or block.get("blocks") or []:
+        without_images(child)
+    return block
+
+
+def document(path, mode):
+    """What every step changes, then all output formats."""
+    from marker.builders.document import DocumentBuilder
+    from marker.builders.structure import StructureBuilder
+    from marker.renderers.chunk import ChunkRenderer
+    from marker.renderers.html import HTMLRenderer
+    from marker.renderers.json import JSONRenderer
+    from marker.renderers.markdown import MarkdownRenderer
+    from marker.renderers.ocr_json import OCRJSONRenderer
+
+    conv, steps, last = converter(mode), [], {}
+
+    def after(name, doc):
+        changed = {}
+        for page in doc.pages:
+            for block in [page, *page.children]:
+                key = f"/page/{page.page_id}" if block is page else str(block.id)
+                state = block_state(block)
+                if last.get(key) != state:
+                    last[key] = changed[key] = state
+        steps.append({"step": name, "changed": changed})
+
+    class Watched:
+        def __init__(self, step, name):
+            self.step, self.name = step, name
+
+        def __call__(self, doc):
+            self.step(doc)
+            after(self.name, doc)
+
+    build, group = DocumentBuilder.__call__, StructureBuilder.__call__
+
+    def watched_build(self, *args, **kwargs):
+        doc = build(self, *args, **kwargs)
+        after("DocumentBuilder", doc)
+        return doc
+
+    def watched_group(self, doc):
+        group(self, doc)
+        after("StructureBuilder", doc)
+
+    own = conv.processor_list
+    DocumentBuilder.__call__, StructureBuilder.__call__ = watched_build, watched_group
+    names = [type(p).__name__ for p in own]
+    conv.processor_list = [
+        Watched(p, n) for p, n in zip(own, names) if n != "DebugProcessor" and not n.startswith("LLM")
+    ]
+    try:
+        doc = conv.build_document(str(path))
+    finally:
+        DocumentBuilder.__call__, StructureBuilder.__call__, conv.processor_list = build, group, own
+    text = MarkdownRenderer(conv.config)(doc)
+    return {
+        "steps": steps,
+        "markdown": text.markdown,
+        "images": [[name, *image_sum(image)] for name, image in text.images.items()],
+        "metadata": text.metadata,
+        "html": HTMLRenderer(conv.config)(doc).html,
+        "json": without_images(JSONRenderer(conv.config)(doc).model_dump(mode="json", exclude={"metadata"})),
+        "chunks": without_images(ChunkRenderer(conv.config)(doc).model_dump(mode="json", exclude={"metadata"})),
+        "ocr_json": OCRJSONRenderer(conv.config)(doc).model_dump(mode="json", exclude={"metadata"}),
+    }
+
+
+@stage
+def no_ocr(path):
+    return document(path, "no_ocr")
+
+
+@stage
+def fast(path):
+    return document(path, "fast")
+
+
 def run_one(job):
     name, pdf, out = job
     out.parent.mkdir(parents=True, exist_ok=True)
     try:
         value = STAGES[name](pdf)
     except Exception as e:
-        value = {"error": f"{e}"}
+        value = {"error": f"{type(e).__name__}: {e}"}
     out.write_text(json.dumps(value, ensure_ascii=False, default=lambda o: o.tolist()))
 
 

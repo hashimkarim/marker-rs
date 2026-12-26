@@ -92,11 +92,11 @@ pub fn assign<T: Setting>(field: &mut T, class: &str, name: &str, config: &Confi
 /// Python class they belong to.
 #[macro_export]
 macro_rules! settings {
-    ($(#[$meta:meta])* $class:ident { $($field:ident: $type:ty = $default:expr,)* }) => {
+    ($(#[$meta:meta])* $class:ident { $($(#[$doc:meta])* $field:ident: $type:ty = $default:expr,)* }) => {
         $(#[$meta])*
         #[derive(Clone, Debug)]
         pub struct $class {
-            $(pub $field: $type,)*
+            $($(#[$doc])* pub $field: $type,)*
         }
 
         impl Default for $class {
@@ -106,10 +106,15 @@ macro_rules! settings {
         }
 
         impl $class {
-            #[allow(unused_variables, unused_mut)]
             pub fn new(config: &$crate::config::Config) -> $crate::Result<Self> {
+                Self::named(stringify!($class), config)
+            }
+
+            /// The settings of the class `class`, where several share them.
+            #[allow(unused_variables, unused_mut)]
+            pub fn named(class: &str, config: &$crate::config::Config) -> $crate::Result<Self> {
                 let mut out = Self::default();
-                $($crate::config::assign(&mut out.$field, stringify!($class), stringify!($field), config)?;)*
+                $($crate::config::assign(&mut out.$field, class, stringify!($field), config)?;)*
                 Ok(out)
             }
         }

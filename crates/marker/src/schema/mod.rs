@@ -4,7 +4,7 @@ mod block;
 mod document;
 mod page;
 mod polygon;
-mod render;
+pub(crate) mod render;
 
 pub use block::{Block, BlockId, BlockMetadata, Method, Source, SpanFormat, SpanText, TableCell};
 pub use document::{Document, TocItem};

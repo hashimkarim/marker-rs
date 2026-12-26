@@ -133,6 +133,36 @@ def group_ftfy():
         emit("fix_text", [lossy.decode("latin-1")], fix_text)
 
 
+def group_blocks():
+    """Functions of the builders and processors."""
+    from marker.builders.line import has_non_latin_script, score_text_garble
+    from marker.builders.ocr import OcrBuilder
+    from marker.processors.equation import EquationProcessor
+    from marker.processors.sectionheader import SectionHeaderProcessor
+    from rapidfuzz import fuzz
+
+    ocr, equation, headings = OcrBuilder(None), EquationProcessor(None), SectionHeaderProcessor()
+    maths = ["<math>", '<math display="block">', "<math display='inline'>", "</math>", "<p>", "</p>", "\\n", "<br>", "x^2",
+             "&amp;", "&lt;", "&alpha;", "a", " ", "\n", "<b>", "</b>", "é", "“", "ﬁ", " data-bbox='1'>", "<p data-label=x data-bbox=\"1 2\">"]
+    words = ["the", "4HE", "diFFerent", "Z Item", "\nZ Item", "a;b", "x1y2z", "bcdfghj", "Ã©", "\x03", "\ue001", "\ufffd", "word", "Text.",
+             "日本語の文章", "Привет", "αβγ", "2nd", "£5", "it's", "e.g.", "rhythms", "h2ello", "a<b"]
+    for i in range(CASES):
+        text = "".join(rng.choice(maths) for _ in range(rng.randint(1, 9)))
+        emit("fix_latex", [text], equation.fix_latex)
+        emit("clean_html", [markup() + rng.choice(maths) * (i % 40)], ocr.clean_html)
+        text = " ".join(rng.choice(words[:1] * 30 + words) for _ in range(rng.randint(1, 40)))
+        emit("garble", [text], score_text_garble)
+        emit("non_latin", [text], has_non_latin_script)
+        a = "".join(rng.choice("abc 日") for _ in range(rng.randint(0, 30)))
+        b = "".join(c for c in a if rng.random() < 0.95) + rng.choice(["", "", "a", "xx"])
+        emit("ratio", [a, b], fuzz.ratio)
+    for i in range(CASES // 5):
+        sizes = [rng.uniform(5, 40) for _ in range(rng.randint(1, 8))]
+        noise = rng.choice([0, 0, 1e-9, 1e-6, 0.01, 2])
+        heights = [rng.choice(sizes) + rng.uniform(0, noise) for _ in range(rng.randint(1, 600 if i % 10 == 0 else 60))]
+        emit("headings", [heights], headings.bucket_headings)
+
+
 GROUPS = {n.removeprefix("group_"): f for n, f in list(globals().items()) if n.startswith("group_")}
 
 if __name__ == "__main__":

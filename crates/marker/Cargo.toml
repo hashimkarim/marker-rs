@@ -16,3 +16,4 @@ pyext.workspace = true
 regex.workspace = true
 serde_json.workspace = true
 soup.workspace = true
+ureq.workspace = true

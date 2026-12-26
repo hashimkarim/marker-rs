@@ -84,6 +84,10 @@ fn run(op: &str, args: &Value, a: &[Array]) -> f64 {
             let blank = imgops::is_blank(&image) == args["blank"].as_bool().unwrap();
             if blank { diff(&ink, &out.u8()) } else { f64::INFINITY }
         }
+        "jpeg" => {
+            let pixels = a[0].u8().as_chunks::<3>().0.to_vec();
+            diff(&imgops::encode_jpeg(&Image::from_vec(a[0].shape[1], a[0].shape[0], pixels)), &out.u8())
+        }
         "otsu" => diff(&[imgops::otsu_level(&a[0].gray()) as f64], &out.f64()),
         "shrink_area" => {
             let got = imgops::shrink_area(&a[0].gray(), args["f"].as_f64().unwrap());

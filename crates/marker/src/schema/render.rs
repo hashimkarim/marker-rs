@@ -175,7 +175,7 @@ impl Document {
         let mut children: Vec<BlockOutput> = Vec::new();
         for page in &self.pages {
             let mut output = BlockOutput {
-                html: content_refs(page.structure()),
+                html: String::new(),
                 polygon: page.block.polygon,
                 id: page.id(),
                 children: Vec::new(),
@@ -186,6 +186,7 @@ impl Document {
                 hierarchy = child.section_hierarchy.clone();
                 output.children.push(child);
             }
+            output.html = content_refs(output.children.iter().map(|c| &c.id));
             output.section_hierarchy = hierarchy.clone();
             children.push(output);
         }
@@ -222,7 +223,7 @@ impl Document {
         if id.kind == BlockType::Line {
             children.clear();
         }
-        BlockOutput { html, polygon: block.polygon, id, children, section_hierarchy: hierarchy }
+        BlockOutput { html, polygon: block.polygon, id: block.id, children, section_hierarchy: hierarchy }
     }
 
     fn line_html(&self, id: BlockId, spans: &[BlockOutput], siblings: &[BlockId]) -> String {
@@ -242,7 +243,7 @@ impl Document {
         let kind = block.kind();
         let all: Vec<BlockId> = children.iter().map(|c| c.id).collect();
         let anchors: Vec<BlockId> = all.iter().copied().filter(|id| id.kind == Reference).collect();
-        let ignore = match kind {
+        let ignore = match block.class {
             PageHeader if config.keep_pageheader_in_output => false,
             PageFooter if config.keep_pagefooter_in_output => false,
             ComplexRegion if block.html().is_some() => false,
@@ -251,7 +252,7 @@ impl Document {
         let base = |ids: &[BlockId]| base_html(block, ignore, ids);
         let own = block.html().map(|html| own_html(block, ignore, html, &anchors));
         let typed = |inner: &str| format!("<p block-type='{kind}'>{inner}</p>");
-        match kind {
+        match block.class {
             Span if ignore => String::new(),
             Span => match block.html() {
                 Some(html) => html.into(),

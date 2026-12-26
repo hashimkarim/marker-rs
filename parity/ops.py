@@ -101,6 +101,25 @@ def image():
 
 
 @group
+def jpeg():
+    """Files that Pillow writes: noise, gradients, drawings and flat colours."""
+    import io
+
+    for i in range(3000):
+        h, w = (int(v) for v in rng.integers(1, 40 if i % 3 else 300, 2))
+        a = rng.integers(0, 256, (h, w, 3), np.uint8)
+        if i % 4 == 1:
+            a = cv2.GaussianBlur(a, (9, 9), 0)
+        elif i % 4 == 2:
+            a = np.where(cv2.GaussianBlur(a, (7, 7), 0) < 124, 0, 255).astype(np.uint8)
+        elif i % 4 == 3:
+            a = np.repeat(np.repeat(a[::8, ::8], 8, 0), 8, 1)[:h, :w]
+        buffer = io.BytesIO()
+        Image.fromarray(a).save(buffer, "JPEG")
+        yield "jpeg", {}, a, np.frombuffer(buffer.getvalue(), np.uint8)
+
+
+@group
 def numeric():
     for lo, hi in ((-100, 90), (-20, 0), (-1, 1), (-110, 100)):
         x = rng.uniform(lo, hi, 200_000).astype(np.float32)

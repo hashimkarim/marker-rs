@@ -98,14 +98,7 @@ fn indra(path: &Path) -> Result<Value, Error> {
 
 /// Size and CRC-32 of an image's pixels.
 fn image_sum(image: &imgops::Rgb) -> Value {
-    let mut crc = !0u32;
-    for byte in image.data.as_flattened() {
-        crc ^= u32::from(*byte);
-        for _ in 0..8 {
-            crc = (crc >> 1) ^ (0xEDB8_8320 & (crc & 1).wrapping_neg());
-        }
-    }
-    json!([image.w, image.h, !crc])
+    json!([image.w, image.h, crc32(image.data.as_flattened().iter().copied())])
 }
 
 fn formats(span: &marker::schema::SpanText) -> Vec<String> {
@@ -151,6 +144,108 @@ fn provider(path: &Path) -> Result<Value, Error> {
     Ok(ids.iter().enumerate().map(page).collect())
 }
 
+/// CRC-32 of bytes.
+fn crc32(bytes: impl IntoIterator<Item = u8>) -> u32 {
+    let mut crc = !0u32;
+    for byte in bytes {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ (0xEDB8_8320 & (crc & 1).wrapping_neg());
+        }
+    }
+    !crc
+}
+
+/// What a block is after a step, without the fields that no step has set.
+fn block_state(block: &marker::schema::Block) -> Value {
+    let source = match block.source {
+        marker::schema::Source::Layout => "layout",
+        marker::schema::Source::Heuristics => "heuristics",
+        marker::schema::Source::Processor => "processor",
+    };
+    let mut out = json!({"polygon": block.polygon.0, "source": source});
+    let mut set = |name: &str, on: bool, value: Value| {
+        if on {
+            out[name] = value;
+        }
+    };
+    set("text_extraction_method", block.method.is_some(), json!(block.method.map(|m| m.name())));
+    let ids: Vec<String> = block.structure().iter().map(|id| id.to_string()).collect();
+    set("structure", block.structure.is_some(), json!(ids));
+    set("ignore_for_output", block.ignore_for_output, json!(true));
+    set("removed", block.removed, json!(true));
+    set("html", block.html.is_some(), json!(block.html));
+    set("has_continuation", block.has_continuation, json!(true));
+    set("blockquote", block.blockquote, json!(true));
+    set("blockquote_level", block.blockquote_level > 0, json!(block.blockquote_level));
+    set("heading_level", block.heading_level.is_some(), json!(block.heading_level));
+    set("list_indent_level", block.list_indent_level > 0, json!(block.list_indent_level));
+    set("code", block.code.is_some(), json!(block.code));
+    set("has_superscript", block.span.as_ref().is_some_and(|s| s.has_superscript), json!(true));
+    set("ref", !block.reference.is_empty(), json!(block.reference));
+    out
+}
+
+/// Replaces the pictures in a JSON output by checksums.
+fn without_images(mut value: Value) -> Value {
+    fn walk(block: &mut Value) {
+        for image in block.get_mut("images").and_then(Value::as_object_mut).into_iter().flat_map(|i| i.values_mut()) {
+            *image = crc32(image.as_str().unwrap().bytes()).into();
+        }
+        for name in ["children", "blocks"] {
+            block.get_mut(name).and_then(Value::as_array_mut).into_iter().flatten().for_each(walk);
+        }
+    }
+    walk(&mut value);
+    value
+}
+
+fn document(path: &Path, mode: &str) -> Result<Value, Error> {
+    use marker::converter::Converter;
+    use marker::ocr::{Indra, Models, NoSurya};
+    use marker::renderers::{Format, Renderer};
+    thread_local! {
+        static MODELS: std::rc::Rc<Models> =
+            std::rc::Rc::new(Models { indra: Indra::new(Some(models())), surya: Box::new(NoSurya) });
+    }
+    let config = marker::config::Config::from_iter([("mode".to_owned(), json!(mode))]);
+    let converter = Converter::new(config.clone(), MODELS.with(|m| m.clone()), Format::Markdown, None)?;
+    let mut steps = Vec::new();
+    let mut last: std::collections::HashMap<String, Value> = Default::default();
+    let mut document = converter.build(path, |name, document| {
+        let mut changed = serde_json::Map::new();
+        for page in &document.pages {
+            let own = (format!("/page/{}", page.number()), &page.block);
+            for (key, block) in std::iter::once(own).chain(page.children.iter().map(|b| (b.id.to_string(), b))) {
+                let state = block_state(block);
+                if last.get(&key) != Some(&state) {
+                    last.insert(key.clone(), state.clone());
+                    changed.insert(key, state);
+                }
+            }
+        }
+        steps.push(json!({"step": name, "changed": changed}));
+    })?;
+    let text = converter.render(&mut document)?;
+    let mut render = |format| Renderer::new(format, &config)?.render(&mut document);
+    let images: Vec<Value> = text
+        .images
+        .iter()
+        .map(|(name, i)| json!([name, i.w, i.h, crc32(i.data.as_flattened().iter().copied())]))
+        .collect();
+    let value = |r: marker::renderers::Rendered| without_images(r.value.unwrap());
+    Ok(json!({
+        "steps": steps,
+        "markdown": text.text,
+        "images": images,
+        "metadata": text.metadata,
+        "html": render(Format::Html)?.text,
+        "json": value(render(Format::Json)?),
+        "chunks": value(render(Format::Chunks)?),
+        "ocr_json": value(render(Format::OcrJson)?),
+    }))
+}
+
 fn main() -> Result<(), Error> {
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).is_some_and(|a| a == "ops") {
@@ -166,6 +261,8 @@ fn main() -> Result<(), Error> {
         "pdftext" => pdftext,
         "indra" => indra,
         "provider" => provider,
+        "no_ocr" => |path: &Path| document(path, "no_ocr"),
+        "fast" => |path: &Path| document(path, "fast"),
         _ => return Err(format!("unknown stage {stage}").into()),
     };
     let (input, output) = (Path::new(input), Path::new(output));

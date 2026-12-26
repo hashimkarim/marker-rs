@@ -74,7 +74,17 @@ Work in this order, finishing each with its comparison before the next:
 | Indra 1.3.1: detection, recognition with its language models, script routing, page reading (auto and OCR), tables, math, reading order, layout, Markdown | done | `parity/stage.sh indra`: 210/210 olmOCR pages and the first 12 pages of 5/5 documents equal, tolerance 0 |
 | Beautiful Soup 4.15 on `html.parser`, `html.unescape` (`soup`) | done | `parity/calls.sh soup`: 60000/60000 random calls equal |
 | markdownify 1.2.4 with Marker's overrides, `cleanup_text` | done | `parity/calls.sh markdown`: 60000/60000 random calls equal |
-| Everything else | not started | |
+| ftfy 6.3 `fix_text` | done | `parity/calls.sh ftfy`: 40000/40000 random calls equal |
+| JPEG encoding of images (Pillow defaults) | done | `parity/ops.sh jpeg`: 3000/3000 files byte-equal |
+| PDF provider | done | `parity/stage.sh provider`: 5/5 documents and 210/210 pages equal, tolerance 0 |
+| Blank-area check (`utils/image.py`) | done | `parity/ops.sh ink`: 20000/20000 equal |
+| Text helpers of the builders and processors: `fix_latex`, `clean_html`, garble score, script check, header similarity, heading levels (k-means) | done | `parity/calls.sh blocks`: 100000/100000 calls and 4000/4000 heading sets equal |
+| Schema, builders, the 19 processors without a language model, renderers: Markdown, HTML, JSON, chunks, OCR JSON, images, metadata; `no_ocr` | done | `parity/stage.sh no_ocr`: 5/5 documents and 210/210 pages equal after every processor and in every output, tolerance 0 |
+| The same in `fast` | comparison running | `parity/stage.sh fast` |
+| Debug processor | not started | |
+| `balanced`, `vllm`, language model processors and services | not started | |
+| Images, DOCX, PPTX, XLSX, HTML, EPUB | not started | |
+| Table and OCR converters, configuration, CLI commands, server | not started | |
 
 ### Out of scope in Indra
 
@@ -92,4 +102,11 @@ Marker never reaches these, so they are not ported:
 
 ## Deliberate differences
 
-None yet.
+- **`strip_existing_ocr` works.** With the pinned pypdfium2, Python stops with
+  `AttributeError: 'PdfImage' object has no attribute 'get_pos'` when it looks
+  for a page-wide image. The port reads the image's bounds, as that code
+  intends.
+- **Heading levels with more than 256 headings.** scikit-learn adds partial sums
+  in the order its threads finish, so Python does not always agree with itself.
+  The port gives Python's result with one thread (`OMP_NUM_THREADS=1`), which
+  the comparison uses.

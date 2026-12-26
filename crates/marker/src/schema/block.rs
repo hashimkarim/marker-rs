@@ -135,6 +135,9 @@ pub struct TableCell {
 #[derive(Clone, Debug)]
 pub struct Block {
     pub id: BlockId,
+    /// The type it was made as, which decides how it is rendered; a table
+    /// that turns out to be text gets a new type in its id only.
+    pub class: BlockType,
     pub polygon: Polygon,
     pub method: Option<Method>,
     /// The blocks inside this one, in reading order.
@@ -164,6 +167,8 @@ pub struct Block {
     pub reference: String,
     pub span: Option<Box<SpanText>>,
     pub cell: Option<Box<TableCell>>,
+    /// A line with maths, by the way its pieces lie.
+    pub has_math: bool,
     /// The text and index of a [`BlockType::Char`].
     pub char: Option<(char, usize)>,
 }
@@ -174,6 +179,7 @@ impl Block {
         use BlockType::*;
         Block {
             id: BlockId { page: 0, block: None, kind },
+            class: kind,
             polygon,
             method: None,
             structure: None,
@@ -197,6 +203,7 @@ impl Block {
             reference: String::new(),
             span: None,
             cell: None,
+            has_math: false,
             char: None,
         }
     }

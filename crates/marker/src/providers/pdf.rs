@@ -233,6 +233,10 @@ impl PdfFile {
 }
 
 impl Provider for PdfFile {
+    fn path(&self) -> &Path {
+        &self.path
+    }
+
     fn page_range(&self) -> &[usize] {
         &self.page_range
     }

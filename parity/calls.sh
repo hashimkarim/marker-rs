@@ -3,6 +3,9 @@
 # random arguments.
 set -uo pipefail
 source "$(dirname "$0")/../env.sh"
+# scikit-learn adds partial sums in the order its threads finish, so with more
+# than one thread Python does not always agree with itself.
+export OMP_NUM_THREADS=1
 here=$(dirname "$0") py=$MARKER_RS_DATA/envs/marker/bin/python
 [[ $# -gt 0 ]] || set -- $("$py" -W ignore "$here/calls.py" --list)
 status=0 pids=()

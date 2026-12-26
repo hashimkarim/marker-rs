@@ -11,7 +11,7 @@ use crate::providers::Provider;
 #[derive(Clone, Debug, PartialEq)]
 pub struct TocItem {
     pub title: String,
-    pub heading_level: usize,
+    pub heading_level: Option<usize>,
     pub page: usize,
     pub polygon: super::Polygon,
 }
@@ -95,7 +95,8 @@ impl Document {
                 continue;
             }
             if wanted(block.kind()) {
-                out.push(*id);
+                // Not `id`: the block may have changed its type since.
+                out.push(block.id);
             }
             let below = match block.kind() {
                 BlockType::Line => wanted(BlockType::Span) || wanted(BlockType::Char),

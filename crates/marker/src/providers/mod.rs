@@ -2,17 +2,22 @@
 
 mod pdf;
 
+use std::path::Path;
 use std::rc::Rc;
 
 use imgops::Rgb;
 
 use crate::Result;
+use crate::config::Config;
 use crate::schema::{Polygon, ProviderLine};
 
 pub use pdf::{PdfFile, PdfProvider, alphanum_ratio};
 
 /// What the pipeline needs from an input file.
 pub trait Provider {
+    /// The file the pages are read from.
+    fn path(&self) -> &Path;
+
     /// The pages to convert, by number.
     fn page_range(&self) -> &[usize];
 
@@ -34,4 +39,9 @@ pub trait Provider {
     fn pdf(&self) -> Option<&PdfFile> {
         None
     }
+}
+
+/// Opens a file with the provider for its format.
+pub fn open(path: &Path, config: &Config) -> Result<Rc<dyn Provider>> {
+    Ok(Rc::new(PdfFile::open(path, config)?))
 }
