@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::{collections::HashSet, sync::Arc};
 
 use figures::{Figure, Line, Role, inside, shared};
 use pyext::{html_escape, split_ws, strip};
@@ -13,6 +13,7 @@ settings! {
     /// without a large model, whose layout model does not know pictures.
     FigureBuilder {
         extract_figures: bool = false,
+        extract_images: bool = true,
         mode: String = "balanced".into(),
     }
 }
@@ -77,7 +78,8 @@ fn role(kind: BlockType, text: &str) -> Role {
 
 impl FigureBuilder {
     pub fn build(&self, document: &mut Document) -> Result<()> {
-        if !self.extract_figures || is_vlm_mode(&self.mode) || self.mode == "balanced" {
+        // Without its image, a figure would take its labels out of the text.
+        if !self.extract_figures || !self.extract_images || is_vlm_mode(&self.mode) || self.mode == "balanced" {
             return Ok(());
         }
         let Some(provider) = document.provider.clone() else { return Ok(()) };
@@ -87,6 +89,11 @@ impl FigureBuilder {
         let mut pages: Vec<figures::Page> =
             marks.into_iter().map(|(size, marks)| figures::Page::new(size, marks)).collect();
         figures::drop_repeated(&mut pages);
+        // The borders of images are looked for in these.
+        let is_photo = |m: &pdfium::Mark| m.is_image && m.bbox[2] - m.bbox[0] >= 24.0 && m.bbox[3] - m.bbox[1] >= 24.0;
+        let needs = |i: &usize| !pages[*i].is_scan() && pages[*i].marks.iter().any(is_photo);
+        render(document, &*provider, (0..pages.len()).filter(needs).collect(), false)?;
+        let mut illustrated = Vec::new();
         for (i, mut page) in pages.into_iter().enumerate() {
             free_captions(&mut document.pages[i], &*provider, page.size);
             let (texts, lines, own) = texts(document, i, &*provider, page.size);
@@ -99,7 +106,11 @@ impl FigureBuilder {
                 let image = document.page_image(&document.pages[i], false)?;
                 page.read_scan(&gray_of(&image));
             }
-            for mut figure in page.figures() {
+            let found = page.figures();
+            if !found.is_empty() {
+                illustrated.push(i);
+            }
+            for mut figure in found {
                 if figure.is_image {
                     let image = document.page_image(&document.pages[i], false)?;
                     let flow = lines
@@ -111,8 +122,22 @@ impl FigureBuilder {
                 place(document, i, &figure, &texts, &lines, &own, size);
             }
         }
-        Ok(())
+        // The figures are cut from these.
+        render(document, &*provider, illustrated, true)
     }
+}
+
+/// Fills in the images of pages, several at once.
+fn render(document: &Document, provider: &dyn Provider, pages: Vec<usize>, highres: bool) -> Result<()> {
+    let pages: Vec<&Page> = pages.into_iter().map(|i| &document.pages[i]).collect();
+    let has_image = |p: &Page| if highres { p.highres_image.get().is_some() } else { p.lowres_image.get().is_some() };
+    let missing: Vec<&Page> = pages.into_iter().filter(|p| !has_image(p)).collect();
+    let numbers: Vec<usize> = missing.iter().map(|p| p.number()).collect();
+    let dpi = if highres { document.highres_image_dpi } else { document.lowres_image_dpi };
+    for (page, image) in missing.into_iter().zip(provider.images(&numbers, dpi)?) {
+        if highres { &page.highres_image } else { &page.lowres_image }.get_or_init(|| Arc::new(image));
+    }
+    Ok(())
 }
 
 /// The layout takes captions under charts for tables at times. Makes captions

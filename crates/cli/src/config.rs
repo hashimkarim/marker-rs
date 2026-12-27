@@ -80,6 +80,8 @@ pub fn config(values: &Values) -> Result<Config> {
             | "keep_headers_footers"
             | "keep_server"
             | "mode" => {}
+            // Python does not know it, so it is only there when set.
+            name if crate::options::ADDED.contains(&name) && !is_true => {}
             _ => drop(config.insert(key.clone(), value.clone())),
         }
     }

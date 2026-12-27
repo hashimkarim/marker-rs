@@ -1,6 +1,7 @@
 //! `parity calls`: repeats the calls that `parity/calls.py` writes to its
 //! output, and reports where the results differ.
 
+use marker_cli::options::ADDED;
 use std::collections::BTreeMap;
 use std::io::BufRead;
 
@@ -50,7 +51,10 @@ fn call(name: &str, args: &[Value]) -> Option<Value> {
         "to_json" => json!(f64::from_bits(args[0].as_u64().unwrap())).to_string().into(),
         "help" => {
             let width = (args[1].as_u64().unwrap() as usize).min(80).saturating_sub(2).max(50);
-            command(text(0)).help_page(width).into()
+            let mut command = command(text(0));
+            // Only the options that the port adds are left out.
+            command.options.retain(|o| !ADDED.contains(&o.key.as_str()));
+            command.help_page(width).into()
         }
         "command" => {
             use marker_cli::{click::Parsed, config};
@@ -58,12 +62,19 @@ fn call(name: &str, args: &[Value]) -> Option<Value> {
             match command(text(0)).parse(&words) {
                 Err(e) => json!({"error": e.to_string()}),
                 Ok(Parsed::Print(_)) => "exit".into(),
-                Ok(Parsed::Run { argument, values }) => json!({
-                    "argument": argument,
-                    "config": config::config(&values).ok()?,
-                    "service": config::llm_service(&values),
-                    "values": values,
-                }),
+                Ok(Parsed::Run { argument, values }) => {
+                    let mut out = json!({
+                        "argument": argument,
+                        "config": config::config(&values).ok()?,
+                        "service": config::llm_service(&values),
+                        "values": values,
+                    });
+                    // What the port adds is a value, off, and no part of the settings.
+                    for name in ADDED {
+                        assert_eq!(out["values"].as_object_mut()?.shift_remove(name), Some(false.into()));
+                    }
+                    out
+                }
             }
         }
         "loop" => surya::has_repeat_loop(text(0)).into(),
