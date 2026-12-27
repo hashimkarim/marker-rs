@@ -64,7 +64,7 @@ pub fn to_html(path: &Path) -> Result<String> {
     for (name, sheet) in &sheets {
         let sheet = sheet.as_ref().ok_or("'Chartsheet' object has no attribute 'merged_cells'")?;
         out += &format!("<div><h1>{}</h1>", pyext::html_escape(name));
-        sheet.write(&mut out);
+        sheet.write(&mut out)?;
         out += "</div>";
     }
     Ok(out)
@@ -357,9 +357,16 @@ impl Sheet {
         self.cells.entry(at).or_insert(Cell::Value(None))
     }
 
+    /// Refuses an area with more cells than there is memory for.
+    fn check([top, left, bottom, right]: [i64; 4]) -> Result<()> {
+        let side = |from: i64, to: i64| usize::try_from(to - from + 1).unwrap_or(0);
+        cores::memory::check(side(top, bottom).saturating_mul(side(left, right)).saturating_mul(100))
+    }
+
     fn merge(&mut self, root: &Element) -> Found<()> {
         for e in root.child(MAIN, "mergeCells").iter().flat_map(|e| e.all(MAIN, "mergeCell")) {
             let area @ [top, left, bottom, right] = range(e.attr("ref").unwrap_or_default())?;
+            Self::check(area)?;
             self.touch((top, left));
             for at in (top..=bottom).flat_map(|y| (left..=right).map(move |x| (y, x))).skip(1) {
                 self.cells.insert(at, Cell::Merged);
@@ -382,7 +389,8 @@ impl Sheet {
             };
             let text = target.filter(|t| !t.is_empty()).or(e.attr("location"));
             let place = e.attr("ref").unwrap_or_default();
-            let [top, left, bottom, right] = range(place)?;
+            let area @ [top, left, bottom, right] = range(place)?;
+            Self::check(area)?;
             for at in (top..=bottom).flat_map(|y| (left..=right).map(move |x| (y, x))) {
                 let mut at = at;
                 if !place.contains(':') && matches!(self.cells.get(&at), Some(Cell::Merged)) {
@@ -397,9 +405,10 @@ impl Sheet {
         Ok(())
     }
 
-    fn write(&self, out: &mut String) {
+    fn write(&self, out: &mut String) -> Result<()> {
         let last_row = self.cells.keys().next_back().map_or(0, |k| k.0);
         let last_column = self.cells.keys().map(|k| k.1).max().unwrap_or(0);
+        Self::check([1, 1, last_row, last_column])?;
         let mut skipped: HashSet<(i64, i64)> = HashSet::new();
         *out += "<table>";
         for y in 1..=last_row {
@@ -423,6 +432,7 @@ impl Sheet {
             *out += "</tr>";
         }
         *out += "</table>";
+        Ok(())
     }
 }
 

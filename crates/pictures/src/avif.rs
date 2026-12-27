@@ -1,7 +1,7 @@
 //! AVIF files: the container, and libavif's conversion to RGB with libyuv.
 
 use std::collections::HashMap;
-use std::ffi::c_int;
+use std::ffi::{c_int, c_uint};
 use std::ptr::NonNull;
 
 use imgops::Image;
@@ -265,6 +265,7 @@ fn decode(data: &[u8], point: u8, layer: Option<u16>) -> Result<Planes> {
         dav1d_default_settings(NonNull::from(&mut settings).cast());
         let mut settings = settings.assume_init();
         settings.n_threads = 1;
+        settings.frame_size_limit = crate::MOST_PIXELS as c_uint;
         settings.max_frame_delay = 1;
         settings.operating_point = c_int::from(point);
         settings.all_layers = c_int::from(layer.is_some());
@@ -371,6 +372,7 @@ impl Planes {
         if !tiles.iter().all(is_equal) || first.w * columns < w || first.h * rows < h {
             return broken("Failed to decode image: Invalid image grid");
         }
+        crate::check_size(w, h)?;
         let mut result = Planes { w, h, planes: Default::default(), ..first.clone() };
         for i in 0..if first.shift.is_some() { 3 } else { 1 } {
             let (w, h) = result.plane_size(i);
@@ -604,8 +606,17 @@ fn item_planes(file: &File, id: u32) -> Result<Planes> {
     if tiles.len() != rows * columns {
         return broken("Failed to decode image: Invalid image grid");
     }
-    let tiles = tiles.into_iter().map(|id| item_planes(file, id)).collect::<Result<Vec<_>>>()?;
-    Planes::from_tiles(&tiles, columns, w, h)
+    // A grid of grids is not allowed, and could contain itself.
+    if tiles.iter().any(|id| file.items.get(id).is_some_and(|tile| &tile.kind == b"grid")) {
+        return broken("Failed to decode image: Invalid image grid");
+    }
+    let mut planes: Vec<Planes> = Vec::with_capacity(tiles.len());
+    for id in tiles {
+        planes.push(item_planes(file, id)?);
+        // The same tile can stand in many places.
+        crate::check_size(planes[0].w.saturating_mul(columns), planes[0].h.saturating_mul(rows))?;
+    }
+    Planes::from_tiles(&planes, columns, w, h)
 }
 
 /// The box with this kind at the top of a file.

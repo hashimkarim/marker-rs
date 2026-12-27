@@ -231,6 +231,7 @@ pub fn open(data: &[u8]) -> Result<Picture> {
     if w == 0 || h == 0 {
         return Err(Error::Unknown);
     }
+    crate::check_size(w, h)?;
     let Some(decoded) = decode(data, is_boxed, header.table.is_some()) else {
         return broken("broken data stream when reading image file");
     };

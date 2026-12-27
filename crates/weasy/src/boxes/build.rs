@@ -791,6 +791,11 @@ fn table_children(new: BoxRef, mut children: Vec<BoxRef>) -> BoxRef {
     new
 }
 
+/// Stands for a table that does not fit into memory, which ends the document.
+fn table_too_large(new: &BoxRef) -> BoxRef {
+    BoxRef::anonymous(Kind::Block, new, Vec::new())
+}
+
 /// Puts a table with its captions into a box, and its cells into a grid.
 fn wrap_table(new: &BoxRef, children: Vec<BoxRef>) -> BoxRef {
     let (mut columns, mut rows, mut top, mut bottom) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
@@ -833,7 +838,8 @@ fn wrap_table(new: &BoxRef, children: Vec<BoxRef>) -> BoxRef {
     let mut grid_height = 0;
     for group in &row_groups {
         let rows = group.children();
-        // The cells that cells of rows above reach into.
+        // The cells that cells of rows above reach into. `taken` counts them.
+        let mut taken = 0;
         let mut occupied: Vec<std::collections::HashSet<usize>> = vec![Default::default(); rows.len()];
         for (y, row) in rows.iter().enumerate() {
             let mut x = 0;
@@ -847,6 +853,10 @@ fn wrap_table(new: &BoxRef, children: Vec<BoxRef>) -> BoxRef {
                     let most = rows.len() - y;
                     let rowspan = if cell.rowspan.get() == 0 { most } else { cell.rowspan.get().min(most) };
                     cell.rowspan.set(rowspan);
+                    taken += (rowspan - 1) * (end - x);
+                    if !crate::fits(taken, 32) {
+                        return table_too_large(new);
+                    }
                     for occupied in &mut occupied[y + 1..y + rowspan] {
                         occupied.extend(x..end);
                     }
@@ -858,6 +868,10 @@ fn wrap_table(new: &BoxRef, children: Vec<BoxRef>) -> BoxRef {
         grid_height += rows.len();
     }
 
+    // Later steps make a grid of all cells, and one of all borders.
+    if !crate::fits(grid_width.saturating_mul(grid_height), 100) {
+        return table_too_large(new);
+    }
     let table = new.copy_with_children(row_groups);
     table.set_style(table.style().copy());
     table.edit_table(|t| t.column_groups = column_groups);

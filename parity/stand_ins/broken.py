@@ -34,6 +34,15 @@ def crash():
 
 def alter(value):
     """The value with the fault at the first place that has one, else None."""
+    if FAULT == "glyph":  # the width of a glyph in a font, one unit more
+        font = bytearray.fromhex(value["fonts"][0]) if value.get("fonts") else b""
+        for i in range(struct.unpack_from(">H", font, 4)[0] if font else 0):
+            name, _, start, size = struct.unpack_from(">4s3I", font, 12 + 16 * i)
+            if name == b"hmtx":
+                font[start + 5] ^= 1
+                value["fonts"][0] = font.hex()
+                return value
+        return None
     if isinstance(value, float):
         if FAULT == "kind" and value.is_integer():
             return int(value)

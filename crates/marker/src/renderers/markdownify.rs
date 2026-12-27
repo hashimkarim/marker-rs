@@ -457,15 +457,17 @@ impl Converter<'_> {
         for (i, cells) in rows.iter().enumerate() {
             let mut columns = from_above.get(&i).copied().unwrap_or(0);
             for (_, colspan, rowspan) in cells {
-                columns += colspan;
-                for r in i as i64 + 1..(i as i64 + rowspan).min(total_rows as i64) {
-                    *from_above.entry(r as usize).or_default() += colspan;
+                columns = columns.saturating_add(*colspan);
+                for r in i as i64 + 1..((i as i64).saturating_add(*rowspan)).min(total_rows as i64) {
+                    let above = from_above.entry(r as usize).or_default();
+                    *above = above.saturating_add(*colspan);
                 }
             }
             total_cols = total_cols.max(columns);
         }
         let total_cols = total_cols.max(0) as usize;
 
+        cores::memory::check(total_cols.saturating_mul(total_rows).saturating_mul(size_of::<Option<String>>()))?;
         let mut grid: Vec<Vec<Option<String>>> = vec![vec![None; total_cols]; total_rows];
         for (y, cells) in rows.iter().enumerate() {
             let mut x = 0;
@@ -477,14 +479,14 @@ impl Converter<'_> {
                     continue;
                 }
                 let value = self.cell_text(cell).replace(['\n', '|'], " ");
-                let right = (x + colspan.max(0) as usize).min(total_cols);
+                let right = x.saturating_add(colspan.max(0) as usize).min(total_cols);
                 for row in grid.iter_mut().skip(y).take(rowspan.max(0) as usize) {
                     row[x..right].fill(Some(String::new()));
                 }
                 if colspan > 0 && rowspan > 0 {
                     grid[y][x] = Some(strip(&value).into());
                 }
-                x += colspan.max(0) as usize;
+                x = right;
             }
         }
 

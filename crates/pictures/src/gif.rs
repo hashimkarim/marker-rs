@@ -92,6 +92,7 @@ pub fn open(data: &[u8]) -> Result<Picture> {
     if w == 0 || h == 0 {
         return Err(Error::Unknown);
     }
+    crate::check_size(w, h)?;
     let indexes = decode(&frame)?;
     let mut image = Gray::new(w, h, frame.transparent.unwrap_or(0));
     for (i, row) in indexes.chunks(frame.w.max(1)).enumerate() {

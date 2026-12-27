@@ -123,6 +123,7 @@ pub fn decode(file: &[u8]) -> Option<Vec<u8>> {
 
 fn decompress(data: &[u8], size: usize) -> Option<Vec<u8>> {
     use std::io::Read;
+    cores::memory::check(size).ok()?;
     let mut result = Vec::new();
     let limit = size as u64 + 1;
     brotli_decompressor::Decompressor::new(data, 4096).take(limit).read_to_end(&mut result).ok()?;

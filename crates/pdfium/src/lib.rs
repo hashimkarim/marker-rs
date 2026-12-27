@@ -379,15 +379,18 @@ impl Page {
         }
         let (w, h) = (width as c_int, height as c_int);
         let (width, height) = (width as usize, height as usize);
-        let stride = width * channels;
-        let mut buffer = vec![0u8; stride * height];
+        let stride = width.saturating_mul(channels);
+        // PDFium counts bytes in a `c_int`, too.
+        if stride > c_int::MAX as usize || height > c_int::MAX as usize {
+            return Err(Error::new("Failed to create bitmap."));
+        }
+        let mut buffer = cores::memory::buffer(width, height, channels, 0xFF).map_err(|e| Error::new(&e))?;
         let fns = self.fns();
         unsafe {
             let bitmap = (fns.FPDFBitmap_CreateEx)(w, h, format, buffer.as_mut_ptr().cast(), stride as c_int);
             if bitmap.is_null() {
                 return Err(Error::new("Failed to create bitmap."));
             }
-            (fns.FPDFBitmap_FillRect)(bitmap, 0, 0, w, h, 0xFFFF_FFFF as c_ulong);
             (fns.FPDF_RenderPageBitmap)(bitmap, self.0.raw, 0, 0, w, h, 0, flags);
             if !self.0.form.is_null() {
                 (fns.FPDF_FFLDraw)(self.0.form, bitmap, self.0.raw, 0, 0, w, h, 0, flags);

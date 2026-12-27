@@ -54,6 +54,23 @@ pub(crate) fn broken<T>(why: impl Into<String>) -> Result<T> {
     Err(Error::Broken(why.into()))
 }
 
+/// Twice Marker's `MAX_IMAGE_PIXELS`, where Pillow stops.
+pub(crate) const MOST_PIXELS: usize = 2 * 200_000_000;
+
+/// Refuses a picture that is too large, before anything is made for its pixels:
+/// from the size where Pillow stops, or when there is no memory for it.
+pub(crate) fn check_size(w: usize, h: usize) -> Result<()> {
+    /// More than any mode here needs, with what decoders keep.
+    const PIXEL: usize = 8;
+    let pixels = w.saturating_mul(h);
+    if pixels > MOST_PIXELS {
+        return broken(format!(
+            "Image size ({pixels} pixels) exceeds limit of {MOST_PIXELS} pixels, could be decompression bomb DOS attack."
+        ));
+    }
+    cores::memory::check(pixels * PIXEL).map_err(Error::Broken)
+}
+
 /// Pixels in one of Pillow's modes, named in brackets.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Pixels {

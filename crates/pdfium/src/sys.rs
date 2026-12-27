@@ -90,7 +90,6 @@ fns! {
     FPDF_GetPageBoundingBox: fn(Ptr, *mut RectF) -> c_int;
     FPDFPage_Flatten: fn(Ptr, c_int) -> c_int;
     FPDFBitmap_CreateEx: fn(c_int, c_int, c_int, Ptr, c_int) -> Ptr;
-    FPDFBitmap_FillRect: fn(Ptr, c_int, c_int, c_int, c_int, c_ulong) -> c_int;
     FPDFBitmap_Destroy: fn(Ptr);
     FPDF_RenderPageBitmap: fn(Ptr, Ptr, c_int, c_int, c_int, c_int, c_int, c_int);
     FPDFText_LoadPage: fn(Ptr) -> Ptr;

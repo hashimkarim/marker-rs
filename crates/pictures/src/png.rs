@@ -17,6 +17,7 @@ pub fn open(data: &[u8]) -> Result<Picture> {
     })?;
     let info = reader.info();
     let (w, h) = (info.width as usize, info.height as usize);
+    crate::check_size(w, h)?;
     let (color, depth) = (info.color_type, info.bit_depth as u32);
     let table: Vec<[u8; 3]> = info.palette.as_deref().unwrap_or(&[]).as_chunks().0.to_vec();
     // The default image is a frame of its own if the first one comes later.

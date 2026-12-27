@@ -1,6 +1,9 @@
 //! How many processor cores the port uses, and work on several of them.
 
+pub mod memory;
+
 use std::collections::HashSet;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread::available_parallelism;
 
@@ -35,21 +38,15 @@ pub fn limit(cores: usize) {
 }
 
 /// The cores that reading pages may use: those the process may run on, fewer
-/// where memory is short.
+/// where memory was short when it began.
 pub fn allowed() -> usize {
     let usable = available_parallelism().map_or(1, usize::from);
     let cores = match SHARE.load(Ordering::Relaxed) {
         0 => physical().map_or(usable, |p| p.min(usable)),
         share => share.min(usable),
     };
-    cores.min(memory().map_or(usize::MAX, |m| (m / PAGE_MEMORY) as usize)).max(1)
-}
-
-/// The memory of the machine, in bytes.
-fn memory() -> Option<u64> {
-    let info = std::fs::read_to_string("/proc/meminfo").ok()?;
-    let total = info.lines().find_map(|l| l.strip_prefix("MemTotal:"))?;
-    total.split_whitespace().next()?.parse::<u64>().ok().map(|kb| kb * 1024)
+    static MEMORY: OnceLock<u64> = OnceLock::new();
+    cores.min((MEMORY.get_or_init(memory::available) / PAGE_MEMORY) as usize).max(1)
 }
 
 /// The threads that [`each`] uses now.

@@ -1294,6 +1294,8 @@ name = "office"
 version = "2.2.1"
 dependencies = [
  "base64 0.22.1",
+ "cores",
+ "crc32fast",
  "imgops",
  "pictures",
  "pyext",
@@ -1409,6 +1411,7 @@ checksum = "57c0d7b74b563b49d38dae00a0c37d4d6de9b432382b2892f0574ddcae73fd0a"
 name = "pdfium"
 version = "2.2.1"
 dependencies = [
+ "cores",
  "libloading",
 ]
 
@@ -1472,6 +1475,7 @@ dependencies = [
 name = "pictures"
 version = "2.2.1"
 dependencies = [
+ "cores",
  "fax",
  "flate2",
  "imgops",
@@ -2211,6 +2215,7 @@ name = "weasy"
 version = "2.2.1"
 dependencies = [
  "brotli-decompressor",
+ "cores",
  "encoding_rs",
  "flate2",
  "html5ever",

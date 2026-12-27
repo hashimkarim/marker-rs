@@ -147,15 +147,17 @@ pub fn decode(streams: &[&[u8]], colors: Colors) -> Result<Samples> {
         source.skip_input_data = Some(skip);
         source.resync_to_restart = Some(sys::jpeg_resync_to_restart);
         source.term_source = Some(nothing);
+        let mut too_large = None;
         let out = catch_unwind(AssertUnwindSafe(|| {
             sys::jpeg_create_decompress(&mut info);
             info.src = &mut source;
-            read(&mut info, streams, colors)
+            read(&mut info, streams, colors, &mut too_large)
         }));
         let left = source.bytes_in_buffer;
         sys::jpeg_destroy_decompress(&mut info);
         match out {
             Ok(Some(samples)) => Ok(samples),
+            Ok(None) if too_large.is_some() => Err(too_large.unwrap_or(crate::Error::Unknown)),
             Ok(None) => broken(format!("image file is truncated ({left} bytes not processed)")),
             Err(_) => broken("broken data stream when reading image file"),
         }
@@ -163,7 +165,7 @@ pub fn decode(streams: &[&[u8]], colors: Colors) -> Result<Samples> {
 }
 
 /// `None` if the data ends too early.
-unsafe fn read(info: &mut jpeg_decompress_struct, streams: &[&[u8]], colors: Colors) -> Option<Samples> {
+unsafe fn read(info: &mut jpeg_decompress_struct, streams: &[&[u8]], colors: Colors, too_large: &mut Option<crate::Error>) -> Option<Samples> {
     const HEADER_OK: i32 = 1;
     let (last, tables) = streams.split_last()?;
     // SAFETY: see `decode`; each row pointer is into `data`, which has room for
@@ -175,6 +177,10 @@ unsafe fn read(info: &mut jpeg_decompress_struct, streams: &[&[u8]], colors: Col
         }
         ((*info.src).next_input_byte, (*info.src).bytes_in_buffer) = (last.as_ptr(), last.len());
         if sys::jpeg_read_header(info, 1) != HEADER_OK {
+            return None;
+        }
+        if let Err(e) = crate::check_size(info.image_width as usize, info.image_height as usize) {
+            *too_large = Some(e);
             return None;
         }
         match colors {

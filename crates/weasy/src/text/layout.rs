@@ -270,7 +270,8 @@ impl<'a> Layout<'a> {
 
     fn set_tabs(&mut self) {
         let width = match self.style.get(P::TabSize) {
-            Value::Int(count) => {
+            // Pango needs about 200 bytes for each.
+            Value::Int(count) if crate::fits(count.max(0) as usize, 200) => {
                 let mut layout = Layout::new(self.fonts, &self.style, self.justification_spacing, None);
                 layout.set_text(&" ".repeat(count.max(0) as usize), false);
                 layout.first_line().width(&self.style).round_ties_even() as i32

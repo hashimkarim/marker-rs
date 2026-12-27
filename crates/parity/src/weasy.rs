@@ -295,13 +295,14 @@ fn background(background: &Background) -> Value {
 fn place(new: &BoxRef, out: &mut Map<String, Value>) {
     out.insert("at".into(), json!([new.position_x.get(), new.position_y.get(), new.width.get(), new.height.get()]));
     if new.is_text() {
+        out.insert("baseline".into(), new.baseline.get().into());
         out.insert("justified".into(), new.justification_spacing.get().into());
     } else {
         for (name, sides) in [("margin", &new.margin), ("padding", &new.padding), ("border", &new.border)] {
             out.insert(name.into(), sides.0.iter().map(|side| side.get()).collect());
         }
     }
-    if new.is_text() || new.is_kind(Box::Line) {
+    if new.is_kind(Box::Line) {
         out.insert("baseline".into(), new.baseline.get().into());
     }
     if let Some(found) = &*new.background.borrow() {

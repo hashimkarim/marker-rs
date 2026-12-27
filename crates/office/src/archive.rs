@@ -55,8 +55,15 @@ impl Archive {
             }
             other => other.to_string(),
         })?;
+        // Not more than the archive says, whose sum was checked when it was
+        // opened, and only if that is all of the file: like `zipfile`.
+        let (size, wanted) = (entry.size(), entry.crc32());
+        let wrong = || format!("Bad CRC-32 for file {}", pyext::str_repr(name));
         let mut out = Vec::new();
-        entry.read_to_end(&mut out).map_err(|_| format!("Bad CRC-32 for file {}", pyext::str_repr(name)))?;
+        entry.by_ref().take(size).read_to_end(&mut out).map_err(|_| wrong())?;
+        if crc32fast::hash(&out) != wanted {
+            return Err(wrong());
+        }
         Ok(out)
     }
 }

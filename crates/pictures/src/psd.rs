@@ -29,6 +29,7 @@ pub fn open(data: &[u8]) -> Result<Picture> {
     if w == 0 || h == 0 {
         return Err(Error::Unknown);
     }
+    crate::check_size(w, h)?;
     let len = reader.u32()? as usize;
     let table = reader.take(len)?;
     let len = reader.u32()? as usize;

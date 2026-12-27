@@ -28,6 +28,17 @@ pub(crate) fn fail(message: &str) {
     });
 }
 
+/// Whether there is memory for `count` parts of `size` bytes, where a number in
+/// the page says how many there are. If not, the page fails.
+pub(crate) fn fits(count: usize, size: usize) -> bool {
+    cores::memory::check(count.saturating_mul(size)).map_err(|e| fail(&e)).is_ok()
+}
+
+/// `text.repeat(count)`, if there is memory for it.
+pub(crate) fn repeated(text: &str, count: usize) -> String {
+    if fits(count, text.len()) { text.repeat(count) } else { String::new() }
+}
+
 /// The first error since the last call.
 pub fn take_failure() -> Option<String> {
     FAILURE.take()

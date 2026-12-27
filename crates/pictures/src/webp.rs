@@ -16,7 +16,9 @@ pub fn open(data: &[u8]) -> Result<Picture> {
         if sys::WebPGetFeatures(data.as_ptr(), data.len(), features.as_mut_ptr()) != sys::VP8StatusCode::VP8_STATUS_OK {
             return broken("could not create decoder object");
         }
-        let has_alpha = features.assume_init().has_alpha != 0;
+        let features = features.assume_init();
+        crate::check_size(features.width.max(0) as usize, features.height.max(0) as usize)?;
+        let has_alpha = features.has_alpha != 0;
         let mut options = MaybeUninit::<sys::WebPAnimDecoderOptions>::uninit();
         if sys::WebPAnimDecoderOptionsInit(options.as_mut_ptr()) == 0 {
             return broken("could not create decoder object");

@@ -17,12 +17,15 @@ pub fn decode(data: Vec<u8>) -> Option<Vec<u8>> {
 
 fn decode_1(data: &[u8]) -> Option<Vec<u8>> {
     let mut tables = Vec::new();
+    let mut total = 0;
     for i in 0..number(data, 12, 2)? {
         let at = 44 + 20 * i;
         let tag = data.get(at..at + 4)?;
         let [start, compressed, size, _] = [4, 8, 12, 16].map(|offset| number(data, at + offset, 4));
         let (start, compressed, size) = (start?, compressed?, size?);
         let table = data.get(start..start.checked_add(compressed)?)?;
+        total += size;
+        cores::memory::check(total).ok()?;
         let table = if compressed < size { inflate(table, size)? } else { table.to_vec() };
         if table.len() != size {
             return None;

@@ -172,7 +172,7 @@ impl Styles {
             System::Cyclic | System::Symbolic if count >= 1 => {
                 text = symbols[(value - 1).rem_euclid(count) as usize].clone();
                 if system == System::Symbolic {
-                    text = text.repeat(((value - 1).div_euclid(count) + 1).max(0) as usize);
+                    text = crate::repeated(&text, ((value - 1).div_euclid(count) + 1).max(0) as usize);
                 }
             }
             System::Fixed(first) if count >= 1 => {
@@ -214,7 +214,7 @@ impl Styles {
                         if *weight == 0 {
                             break;
                         }
-                        text += &symbol.repeat((value / weight) as usize);
+                        text += &crate::repeated(symbol, (value / weight) as usize);
                         value %= weight;
                         if value == 0 {
                             break;
@@ -236,7 +236,7 @@ impl Styles {
             let sign = if has_sign { length(before) + length(after) } else { 0 };
             let missing = width - length(&text) - sign;
             if missing > 0 {
-                text = symbol.repeat(missing as usize) + &text;
+                text = crate::repeated(symbol, missing as usize) + &text;
             }
         }
         if has_sign { format!("{before}{text}{after}") } else { text }

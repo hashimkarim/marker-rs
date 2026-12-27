@@ -132,6 +132,7 @@ impl Bitmap {
         if w == 0 || h == 0 {
             return Err(Error::Unknown);
         }
+        crate::check_size(w, h)?;
         Ok(Bitmap { w, h, bits, offset, is_top_down, compression, masks, table, is_gray })
     }
 

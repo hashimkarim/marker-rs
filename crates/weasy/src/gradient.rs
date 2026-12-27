@@ -134,6 +134,10 @@ impl Gradient {
                 return Layout::Solid(average(&colors, &positions));
             }
             let stop_length = last - first;
+            let rounds = ((length - last).max(0.0) + first.max(0.0)) / stop_length;
+            if !crate::fits(rounds as usize, colors.len() * STOP_MEMORY) {
+                return Layout::Solid(colors[0]);
+            }
             let steps: Vec<f64> = positions.windows(2).map(|w| w[1] - w[0]).collect();
             let original = colors.clone();
             let mut next = std::iter::once(0.0).chain(steps.iter().copied()).zip(original.iter()).collect::<Vec<_>>();
@@ -330,6 +334,9 @@ fn radial_size(shape: Shape, size: &Size, width: f64, height: f64, x: f64, y: f6
     }
 }
 
+/// What a colour of a gradient takes up to the end, with its text in the PDF.
+const STOP_MEMORY: usize = 300;
+
 fn repeat_circles(
     width: f64,
     height: f64,
@@ -348,6 +355,9 @@ fn repeat_circles(
     let after = ((distance - points[5]) / length).ceil();
     if after > 0.0 {
         let count = 1 + after as usize;
+        if !crate::fits(count, original_positions.len() * STOP_MEMORY) {
+            return Layout::Solid(original_colors[0]);
+        }
         colors = colors.repeat(count);
         positions = (0..count).flat_map(|i| original_positions.iter().map(move |p| i as f64 + p)).collect();
         points[5] += length * after;
@@ -360,6 +370,9 @@ fn repeat_circles(
     let before = points[2] / length;
     points[2] = 0.0;
     let full = before.trunc();
+    if !crate::fits(full as usize, original_positions.len() * STOP_MEMORY) {
+        return Layout::Solid(original_colors[0]);
+    }
     if full > 0.0 {
         for _ in 0..full as usize {
             colors.extend_from_slice(&original_colors);

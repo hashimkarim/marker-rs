@@ -314,7 +314,9 @@ pub fn run(folder: Option<String>, mut values: Values) -> Result<()> {
     let begin = Instant::now();
     let mut tally = Tally { all: files.len(), ..Tally::default() };
     tally.show();
-    if workers == 1 {
+    // A file that ends the process may not take the others with it, so one
+    // worker gets a process, too, unless that was refused.
+    if is_alone || files.len() == 1 {
         let models = Rc::new(Models::new(None)?);
         files.iter().for_each(|file| tally.add(convert(file, base, &values, &models)));
     } else {

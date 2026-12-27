@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::io::Read;
 
 use imgops::Image;
-use weezl::BitOrder;
+use weezl::{BitOrder, LzwStatus};
 
 use crate::bytes::{Reader, unpack};
 use crate::fax_lines::{self, Coding};
@@ -171,6 +171,7 @@ impl<'a> Page<'a> {
         if w == 0 || h == 0 {
             return Err(Error::Unknown);
         }
+        crate::check_size(w, h)?;
         let compression = number(COMPRESSION, 1);
         let photometric = if compression == 6 { 6 } else { number(PHOTOMETRIC, 0) };
         let format = get(FORMAT).map_or(vec![1], |v| v.iter().map(|f| *f as usize).collect());
@@ -277,6 +278,8 @@ impl<'a> Page<'a> {
         if part_w == 0 || part_h == 0 {
             return broken("Invalid tile dimensions");
         }
+        // A tile may be larger than the picture.
+        crate::check_size(part_w, part_h)?;
         let planes = if self.is_planar { self.samples } else { 1 };
         let in_plane = self.samples / planes;
         let stride = |w: usize| (w * in_plane * self.bits).div_ceil(8);
@@ -333,12 +336,19 @@ impl<'a> Page<'a> {
             }
             4 => fax_lines::decode(&raw, w, h, Coding::Group4),
             5 => {
-                let mut out = Vec::new();
+                // Not more than is needed: a few bytes can stand for thousands.
+                let mut out = vec![0; stored];
                 let mut decoder = weezl::decode::Decoder::with_tiff_size_switch(BitOrder::Msb, 8);
-                let result = decoder.into_vec(&mut out).decode_all(&raw).status;
-                if out.len() < stored && result.is_err() {
-                    return broken("decoder error -2");
+                let (mut read, mut written) = (0, 0);
+                while written < stored {
+                    let step = decoder.decode_bytes(&raw[read..], &mut out[written..]);
+                    read += step.consumed_in;
+                    written += step.consumed_out;
+                    if !matches!(step.status, Ok(LzwStatus::Ok)) || step.consumed_in + step.consumed_out == 0 {
+                        break;
+                    }
                 }
+                out.truncate(written);
                 out
             }
             8 | 32946 => {

@@ -86,7 +86,11 @@ fn template_tracks(template: &Value) -> Tracks {
     };
     for (index, track) in template.items().iter().enumerate() {
         if index % 2 == 1 && track.at(0).is("repeat()") {
-            for _ in 0..track.at(1).as_int().unwrap_or(1) {
+            let count = track.at(1).as_int().unwrap_or(1);
+            if !tracks_fit(count) {
+                break;
+            }
+            for _ in 0..count {
                 track.at(2).items().iter().enumerate().for_each(|(index, track)| add(index, track));
             }
         } else {
@@ -94,6 +98,11 @@ fn template_tracks(template: &Value) -> Tracks {
         }
     }
     tracks
+}
+
+/// Whether there is memory for so many tracks and their items.
+fn tracks_fit(count: i64) -> bool {
+    crate::fits(count.max(0) as usize, 1000)
 }
 
 fn lines(tracks: &Tracks) -> Vec<Value> {
@@ -896,6 +905,10 @@ pub fn grid_layout(
             tracks.extend([sizes.next(), list([])]);
         }
     };
+    let implicit = |range: &std::ops::Range<i64>| range.end.saturating_sub(range.start);
+    if !tracks_fit(implicit(&implicit_x).saturating_add(implicit(&implicit_y))) {
+        return Laid::cancelled(None, None);
+    }
     prepend(&mut columns, automatic(P::GridAutoColumns, true), implicit_x.start);
     extend(&mut columns, &mut auto_columns, column_count, implicit_x.end);
     prepend(&mut rows, automatic(P::GridAutoRows, true), implicit_y.start);
