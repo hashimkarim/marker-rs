@@ -34,6 +34,8 @@ declare -A commands=(
   [figures]="$PY $here/figures.py $here/figures/documents.json $D/bench/docs-small --mode no_ocr"
   [exits]="env ROUNDS=1 $here/exits.sh"
   [score]="$here/score.sh selftest $work/empty"
+  [memory]="$PY $here/memory.py"
+  [heavy]="$here/heavy.sh"
 )
 declare -A faults=(
   [stage]="none crash silent late kind sign bit text order extra missing"
@@ -51,6 +53,8 @@ declare -A faults=(
   [figures]="none crash silent late missing"
   [exits]="none crash silent"
   [score]="missing"  # there is no result for any page
+  [memory]="none crash silent"
+  [heavy]="none crash silent"
 )
 one() { # script
   local bad=0 fault expected got

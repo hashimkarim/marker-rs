@@ -144,7 +144,8 @@ find pictures themselves and ignore it, and so does `--disable_image_extraction`
 It uses no model. The `figures` crate looks at the images and paths of a page,
 joins those that touch, and keeps what looks like a figure: images, curves and
 slanted lines, bars, boxes with connectors. A caption ("Figure 5: …") joins the
-panels of a figure and confirms drawings that do not look like one alone.
+panels of a figure and confirms drawings that do not look like one alone, and
+drawings beside each other that have a caption each stay apart.
 Page-wide backgrounds, frames around text, rules, table borders, icons, and
 logos or headers that repeat are left out. The picture is cut from the page image at 192 dpi, as Marker cuts its own.
 
@@ -165,37 +166,52 @@ or a cover (many words), or handwriting.
   Markdown and HTML, `<p role="img">` in JSON and chunks. A paragraph that lies
   in a figure stays in the text. A chart that the layout took for a table becomes
   a figure if it has a figure's caption; its numbers go to the description, too.
-- **Accuracy.** `parity/figures.py parity/figures/<set>.json <folder>` compares
-  the pictures with figures that were marked by looking at the pages. A figure
-  counts as found if the pictures within its outer box cover at least 90% of it.
-  Logos and cover art count neither way.
+- **Accuracy: expect about 87% of the figures, and 8 of 10 pictures right.**
+  This is the one run on the test set, 16 PDFs with 100 figures that were marked
+  and committed (`5b831dd`) before the port had seen them. The rules were fixed
+  before that and have not changed since.
 
-  | Set | First run, before any change for it | Now, `fast` | Now, `no_ocr` |
-  | --- | --- | --- | --- |
-  | `documents`: the five documents, 44 figures | recall 35/44, precision 35/49 | 42/44, 42/44 | 40/44, 40/43 |
-  | `olmocr`: the 210 pages, 57 figures | 27/57, 27/43 (first version) | 50/57, 52/55 | 46/57, 48/56 |
-  | `reports`: 9 other papers and reports, 58 figures | **48/58, 48/50** | 56/58, 56/58 | 55/58, 55/58 |
-  | `scans`: 6 scanned NACA and NASA reports, 75 figures | 32/75, 32/33 with the rules before `scan.rs`; **72/75, 72/78** with it | 72/75, 72/75 | 70/75, 72/73 |
+  | Test set, `fast` | Recall | Precision |
+  | --- | --- | --- |
+  | All 16 files | **87/100 = 87%** | **89/112 = 79%** |
+  | 8 scans: NACA, NASA, NBS, USGS | 45/53 = 85% | 46/57 = 81% |
+  | 8 born-digital: arXiv, PLOS, USGS | 42/47 = 89% | 43/55 = 78% |
 
-  For new born-digital documents the first run on `reports` is the fairest
-  estimate: recall 83% and precision 96%, or 46/48 and 46/47 without its one
-  scan. For new scans it is the first run of `scan.rs` on `scans`: recall 96%,
-  precision 92%. The rules for scans were made with six other reports
-  (`bench/scans-tune`), and what was missed in `scans` was not looked at. Three
-  later changes, for slides, posters and handwriting in the other sets, brought
-  its precision to 96%. The last columns of the other sets are too good for
-  unseen files, as the rules were changed after each first run. The marks of all
-  sets were made before the port's pictures were looked at; two boxes of logos
-  in `olmocr` were corrected and one was added later.
-- **Known misses.** On scans: small drawings without a caption, plots on such
-  fine paper that only their frame is connected ink and whose caption was not
-  read, equations above a figure that are cut out with it, and a telegram that is
-  taken for a figure. Elsewhere: charts made only of grid lines, one slide with a
+  `parity/figures.py parity/figures/test.json $MARKER_RS_DATA/bench/figures-test`
+  compares the pictures with the marks. A figure counts as found if the pictures
+  within its outer box cover at least 90% of it. Logos and cover art count
+  neither way. Six of the 13 figures that were
+  not found were cut out, but not whole (67 to 89% of the marked box). One figure
+  was forgotten in marking (page 21 of `nasa-19660030325.pdf`); the port cuts it
+  out with a stamp above it, and that counts as a wrong picture here. The first
+  start of the run stopped while it drew the pages, for want of a Python package,
+  and was repeated with the same program.
+
+  What went wrong: stamps and headings of a scan that become part of the figure;
+  panels in a row that are not joined, so that one figure gives up to six wrong
+  pictures; the text beside a figure cut out with it; a coloured cover, and the
+  coloured head of a table; a chart of bars that was not found; a diagram made of
+  loose arrows and text.
+
+  The other sets were used to make the rules, so they only show that nothing got
+  worse:
+
+  | Development set | `fast` | `no_ocr` |
+  | --- | --- | --- |
+  | `development`: 14 papers and scanned reports, 107 figures | 103/107, 105/108 | 93/107, 103/118 |
+  | `documents`: the five documents, 44 figures | 42/44, 42/45 | 40/44, 40/44 |
+  | `reports`: 9 papers and reports, 58 figures | 57/58, 57/58 | 57/58, 57/58 |
+  | `scans`: 6 scanned NACA and NASA reports, 75 figures | 72/75, 78/80 | 71/75, 82/84 |
+  | `olmocr`: the 210 pages, 57 figures | 50/57, 52/56 | 46/57, 48/61 |
+
+- **Known misses**, besides those: on scans, small drawings without a caption and
+  photographs on one black plate. Elsewhere, charts made only of grid lines,
+  figures side by side whose captions are on one line of text, and slides with a
   diagram of loose photos. Notes below a chart are sometimes cut out with it.
 - **Score.** olmOCR-Bench with the option: `fast` 65.9 (65.7 without), `no_ocr`
-  39.4 (39.0 without). One table test is lost, because a forest plot becomes a
+  39.5 (39.0 without). One table test is lost, because a forest plot becomes a
   figure.
-- **Cost**, `parity/cost.py --figures`, median wall time without → with, for
+- **Cost**, measured before the last change of the rules, `parity/cost.py --figures`, median wall time without → with, for
   Census, NACA scan, ITL slides, SP 800-37 and ResNet. `fast`, all cores (five
   runs): 9.0 → 9.4, 3.7 → 4.0, 0.9 → 1.4, 6.5 → 6.8, 2.9 → 2.9 s; four threads
   (three runs): 10.8 → 11.3, 4.7 → 5.1, 1.2 → 1.8, 8.4 → 8.8, 3.9 → 4.0 s.
@@ -203,15 +219,39 @@ or a cover (many words), or handwriting.
   them scans: 41.7 → 44.3 s in `fast` with all cores (three runs). Peak memory
   with it is at most 0.3 GB higher (Census, four threads) and as often lower; it
   varies about as much between runs.
-- **No layout model for scans.** PP-DocLayout-S and -M (4.8 and 23 MB of
-  weights, Apache-2.0) were the plan if scans had stayed poor. They were not
-  tried, because the rules find 96% of the figures.
+- **A layout model instead of the rules**, evaluated but not added:
+  PP-DocLayout-S and -M (Apache-2.0), the boxes `image` and `chart` alone,
+  without captions or rules. `parity/layout_model.py` runs them,
+  `parity/figures.py --found` scores them on the same marks. The threshold was
+  chosen on the development sets (S 0.45, M 0.5), then the test set was run once.
+
+  | | Rules | S | M |
+  | --- | --- | --- | --- |
+  | Test, recall | 87/100 | 90/100 | 88/100 |
+  | Test, precision | 89/112 | 93/126 | 90/104 |
+  | Test, scans | 45/53, 46/57 | 47/53, 49/69 | 47/53, 48/56 |
+  | Test, born-digital | 42/47, 43/55 | 43/47, 44/57 | 41/47, 42/48 |
+  | Development sets, recall | 324/341 | 265/341 | 264/341 |
+  | Development sets, precision | 334/347 | 271/452 | 282/375 |
+  | Download | none | 4.9 MB | 23.5 MB |
+  | Time a page, 1 / 2 / 4 threads | | 40 / 25 / 20 ms | 192 / 110 / 72 ms |
+  | Memory for it | | about 80 MB | about 210 MB |
+
+  The development sets favour the rules, which were made with them. On files new
+  to both, the models find about as much; M has fewer wrong pictures (87% right
+  against 79%). They fail on other pages than the rules: M gets the NASA and NBS
+  scans that the rules cut badly, the rules get panels that M parts. M with the
+  captions and the panels of the rules would be the thing to try next; that
+  combination was not measured. Time is for the model without drawing the page,
+  on a machine that did other work. The ONNX files were made from Paddle's with
+  `paddle2onnx` 2.1.0 and give the same boxes on three pages (largest
+  difference 0.0002 of a pixel).
 
 ## Status
 
 | Component | State | Proof |
 | --- | --- | --- |
-| Comparison harness (`parity/`) | done | `parity/all.sh` runs every comparison below. `parity/compare.py` is exact: files on both sides, order of keys, kind and bits of numbers. `parity/selftest.sh` replaces the port by one that crashes, stops silently, or has one small fault (a bit, a sign, `0` for `0.0`, a letter, the order of keys, an extra or missing file), and expects every script to fail: 15/15 scripts pass as they are and fail with each of their faults, 96 in all |
+| Comparison harness (`parity/`) | done | `parity/all.sh` runs every comparison below. `parity/compare.py` is exact: files on both sides, order of keys, kind and bits of numbers. `parity/selftest.sh` replaces the port by one that crashes, stops silently, or has one small fault (a bit, a sign, `0` for `0.0`, a letter, the order of keys, an extra or missing file), and expects every script to fail: 17/17 scripts pass as they are and fail with each of their faults, 100 in all |
 | pdftext 0.7.1: text, links, references, tables, plain text, CLI | done | `parity/stage.sh pdftext`: 5/5 documents and 210/210 olmOCR pages equal, tolerance 0 |
 | numpy, OpenCV and Pillow operations used by Indra (`imgops`, `pyext`) | done | `parity/ops.sh`: all random cases equal, tolerance 0 |
 | Indra 1.3.1: detection, recognition with its language models, script routing, page reading (auto and OCR), tables, math, reading order, layout, Markdown | done | `parity/stage.sh indra`: 210/210 olmOCR pages and the first 12 pages of 5/5 documents equal, tolerance 0 |

@@ -5,6 +5,9 @@ and compares the pictures with the figures that a person marked: recall and
 precision. A figure is found if pictures that lie in its `outer` box cover its
 `core`. Pictures of what is marked `optional` (logos, icons, cover art) count
 neither way.
+
+With --found <json> --least <score> it scores the boxes that
+parity/layout_model.py found, in place of the port's.
 """
 
 import argparse
@@ -57,6 +60,15 @@ def convert(args, file):
     return found
 
 
+def detected(boxes, least):
+    """The model's boxes from this score on, without those that lie in a larger one."""
+    kept = []
+    for b in boxes:
+        if b["score"] >= least and not any(k["page"] == b["page"] and shared(k["box"], b["box"]) >= 0.8 * area(b["box"]) for k in kept):
+            kept.append(b)
+    return kept
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("truth", type=Path)
@@ -64,12 +76,17 @@ def main():
     parser.add_argument("--mode", default="fast", choices=["fast", "no_ocr"])
     parser.add_argument("--draw", type=Path)
     parser.add_argument("--program", default=PROGRAMS / "marker_single")
+    parser.add_argument("--found", type=Path)
+    parser.add_argument("--least", type=float, default=0.5)
     args = parser.parse_args()
     truth = json.loads(args.truth.read_text())
     # Pages without a figure show what is taken for one.
     files = sorted(f.name for f in args.folder.glob("*.pdf"))
-    with ThreadPoolExecutor(4) as pool:
-        results = dict(zip(files, pool.map(lambda f: convert(args, args.folder / f), files)))
+    if args.found:
+        results = {f: detected(boxes, args.least) for f, boxes in json.loads(args.found.read_text()).items()}
+    else:
+        with ThreadPoolExecutor(4) as pool:
+            results = dict(zip(files, pool.map(lambda f: convert(args, args.folder / f), files)))
     total = [0, 0, 0, 0]
     for file in files:
         marked = [t for t in truth if t["file"] == file]
@@ -124,7 +141,7 @@ def draw(folder, file, marked, pictures):
         for p in (p for p in pictures if p["page"] == n):
             pen.rectangle([v * scale for v in p["box"]], outline="red", width=2)
         image.save(folder / f"{file.stem}-{n:03d}.png")
-        for i, p in enumerate(p for p in pictures if p["page"] == n and p["image"]):
+        for i, p in enumerate(p for p in pictures if p["page"] == n and p.get("image")):
             (folder / f"crop-{file.stem}-{n:03d}-{i}.jpg").write_bytes(base64.b64decode(p["image"]))
 
 
