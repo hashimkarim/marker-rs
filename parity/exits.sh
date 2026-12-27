@@ -37,7 +37,7 @@ interrupt() {
   [[ $got == 130 ]] || echo "$name, stopped after $after s: exit code $got, not 130"
 }
 served() { # round
-  local port=$((8700 + $1)) name=server-$1 file got late
+  local port=$(free_port) name=server-$1 file got late
   for late in "" "$out/late.so"; do
     LD_PRELOAD=$late MARKER_ALLOWED_DIR=$D/bench "$PROGRAMS/marker_server" --port $port > "$out/$name.log" 2>&1 & local id=$!
     until curl -sf "http://127.0.0.1:$port/info" > /dev/null; do kill -0 $id || { echo "$name: did not start"; return; }; sleep 0.1; done

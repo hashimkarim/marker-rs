@@ -16,6 +16,22 @@ STAGES=$D/stages
 export MARKER_HYPHENATION_DIR=$D/ref/pyphen/dictionaries
 export INDRA_OCR_MODEL_DIR=$(echo "$D"/hf/hub/models--datalab-to--indra-ocr/snapshots/*)
 
+# A port that nobody uses, nor the one 1000 above, which the self-test needs.
+free_port() {
+  python3 -c '
+import socket
+while True:
+    with socket.socket() as a, socket.socket() as b:
+        a.bind(("127.0.0.1", 0))
+        port = a.getsockname()[1]
+        try:
+            b.bind(("127.0.0.1", port + 1000))
+        except (OSError, OverflowError):
+            continue
+        break
+print(port)'
+}
+
 corpus_dir() { # name
   if [[ $1 == olmocr ]]; then echo "$D/bench/olmocr/pdfs"
   elif [[ -d $D/bench/office/$1 ]]; then echo "$D/bench/office/$1"

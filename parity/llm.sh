@@ -6,15 +6,15 @@
 # its answers come from parity/surya_server.py.
 source "$(dirname "$0")/common.sh"
 service=$1 mode=$2 many=${3:-1} status=0
-name=$service-$mode-$many port=$((8300 + RANDOM % 300))
+name=$service-$mode-$many port=$(free_port) surya=$(free_port)
 export HOME=$D/home DISABLE_TQDM=1 PARITY_JOBS=${PARITY_JOBS:-3}; mkdir -p "$HOME" "$D/answers"
 url=http://127.0.0.1:$port
 "$PY" "$here/llm_server.py" $port 2> "$D/tmp/llm-server-$name.log" & servers=$!
 trap 'kill $servers' EXIT
 until curl -sf "$url/health" > /dev/null; do kill -0 $servers || exit 1; sleep 0.2; done
 if [[ $mode == vllm || $mode == balanced ]]; then
-  export SURYA_INFERENCE_BACKEND=vllm SURYA_INFERENCE_URL=http://127.0.0.1:$((port + 300))/v1
-  "$PY" "$here/surya_server.py" $((port + 300)) "$D/answers/$mode-made-up.sqlite" 2> /dev/null & servers+=" $!"
+  export SURYA_INFERENCE_BACKEND=vllm SURYA_INFERENCE_URL=http://127.0.0.1:$surya/v1
+  "$PY" "$here/surya_server.py" $surya "$D/answers/$mode-made-up.sqlite" 2> /dev/null & servers+=" $!"
   until curl -sf "${SURYA_INFERENCE_URL%/v1}/health" > /dev/null; do sleep 0.2; done
 fi
 case $service in

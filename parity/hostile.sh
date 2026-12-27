@@ -37,7 +37,7 @@ for name in a-good page-ok zz-good; do
   [[ -s $out/all/$name/$name.md ]] || { echo "FAIL: $name.pdf is not converted"; status=1; }
 done
 
-port=$((8600 + RANDOM % 100))
+port=$(free_port)
 MARKER_ALLOWED_DIR=$D/bench "${limit[@]}" "$PROGRAMS/marker_server" --port $port 2> "$out/server.log" & server=$!
 trap 'pkill -P $server; kill $server 2> /dev/null' EXIT
 until curl -sf "http://127.0.0.1:$port/info" > /dev/null; do kill -0 $server || verdict 1; sleep 0.5; done
