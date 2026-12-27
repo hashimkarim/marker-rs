@@ -3,11 +3,13 @@
 
 use std::collections::HashMap;
 use std::io::{Cursor, Read};
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 use zip::ZipArchive;
 
-/// The patterns of all languages, in UTF-8.
+/// The patterns of the languages whose licence allows it, in UTF-8. See
+/// THIRD_PARTY.md.
 const DICTIONARIES: &[u8] = include_bytes!("../../data/hyphenation.zip");
 
 /// The text that replaces letters from `index` on. How many it replaces only
@@ -34,21 +36,49 @@ pub struct Dictionary {
     longest: usize,
 }
 
+/// A folder with more dictionaries, named like `hyph_de_DE.dic` as LibreOffice
+/// and Pyphen do. They come before the ones in the program.
+fn folder() -> Option<&'static Path> {
+    static FOLDER: OnceLock<Option<PathBuf>> = OnceLock::new();
+    FOLDER.get_or_init(|| std::env::var_os("MARKER_HYPHENATION_DIR").map(PathBuf::from)).as_deref()
+}
+
 /// Names of dictionaries by language in lower case.
 fn names() -> &'static HashMap<String, String> {
     static NAMES: OnceLock<HashMap<String, String>> = OnceLock::new();
     NAMES.get_or_init(|| {
-        let Ok(archive) = ZipArchive::new(Cursor::new(DICTIONARIES)) else { return HashMap::new() };
-        let mut files: Vec<&str> = archive.file_names().collect();
-        files.sort_unstable_by_key(|name| format!("hyph_{name}.dic"));
+        let archive = ZipArchive::new(Cursor::new(DICTIONARIES)).ok();
+        let mut files: Vec<String> =
+            archive.iter().flat_map(|a| a.file_names()).map(|name| format!("hyph_{name}.dic")).collect();
+        let more = folder().and_then(|f| std::fs::read_dir(f).ok()).into_iter().flatten().flatten();
+        files.extend(more.filter_map(|entry| entry.file_name().into_string().ok()));
+        files.sort_unstable();
+        files.dedup();
         let mut names: HashMap<String, String> = HashMap::new();
-        for file in files {
-            names.insert(file.to_lowercase(), file.to_owned());
-            let short = file.split('_').next().unwrap_or(file).to_lowercase();
-            names.entry(short).or_insert_with(|| file.to_owned());
+        for file in &files {
+            let Some(name) = file.strip_prefix("hyph_").and_then(|f| f.strip_suffix(".dic")) else { continue };
+            names.insert(name.to_lowercase(), name.to_owned());
+            let short = name.split('_').next().unwrap_or(name).to_lowercase();
+            names.entry(short).or_insert_with(|| name.to_owned());
         }
         names
     })
+}
+
+/// The patterns of a dictionary, without the encoding in its first line.
+fn patterns(name: &str) -> Option<String> {
+    if let Some(bytes) = folder().and_then(|f| std::fs::read(f.join(format!("hyph_{name}.dic"))).ok()) {
+        let end = bytes.iter().position(|b| *b == b'\n')?;
+        let label = match pyext::strip(std::str::from_utf8(&bytes[..end]).ok()?).to_lowercase() {
+            label if label == "microsoft-cp1251" => "windows-1251".to_owned(),
+            label => label.replace("iso8859", "iso-8859"),
+        };
+        let encoding = encoding_rs::Encoding::for_label(label.as_bytes())?;
+        return Some(encoding.decode_without_bom_handling(&bytes[end + 1..]).0.into_owned());
+    }
+    let mut text = String::new();
+    ZipArchive::new(Cursor::new(DICTIONARIES)).ok()?.by_name(name).ok()?.read_to_string(&mut text).ok()?;
+    Some(text)
 }
 
 /// The language that has a dictionary for this one, and the name of the
@@ -73,9 +103,7 @@ pub fn dictionary(name: &str) -> Option<&'static Dictionary> {
     if let Some(dictionary) = loaded.get(name) {
         return Some(dictionary);
     }
-    let mut text = String::new();
-    ZipArchive::new(Cursor::new(DICTIONARIES)).ok()?.by_name(name).ok()?.read_to_string(&mut text).ok()?;
-    let dictionary: &Dictionary = Box::leak(Box::new(Dictionary::read(&text)));
+    let dictionary: &Dictionary = Box::leak(Box::new(Dictionary::read(&patterns(name)?)));
     loaded.insert(name.to_owned(), dictionary);
     Some(dictionary)
 }

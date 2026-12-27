@@ -1,5 +1,4 @@
-//! HTML as libxml2 2.14 reads it, and XML as it writes it: ebooklib passes
-//! every chapter through both.
+//! HTML as libxml2 2.14 reads it, and XML as it writes it.
 
 /// The tags that end an open element when they start.
 const CLOSED_BY: &[(&str, &str)] = &[

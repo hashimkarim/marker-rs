@@ -92,7 +92,8 @@ pub fn run() -> bool {
         let args = case["args"].as_array().unwrap();
         let ours = std::panic::catch_unwind(|| call(name, args)).unwrap_or(Some("panicked".into()));
         // As text: `Value` takes 0.0 and -0.0 for equal and ignores the order of keys.
-        let equal = ours.unwrap_or(Value::Null).to_string() == case["out"].to_string();
+        let [ours, theirs] = [ours.unwrap_or(Value::Null).to_string(), case["out"].to_string()];
+        let equal = ours == theirs;
         let count = counts.entry(name.into()).or_default();
         count.0 += equal as usize;
         count.1 += 1;

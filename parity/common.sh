@@ -12,6 +12,8 @@ PY=$D/envs/marker/bin/python
 # The folder with the port's programs. The self-test puts broken ones there.
 PROGRAMS=${PARITY_PROGRAMS:-$D/target/release}
 STAGES=$D/stages
+# Pyphen's dictionaries, most of which may not be part of the program.
+export MARKER_HYPHENATION_DIR=$D/ref/pyphen/dictionaries
 export INDRA_OCR_MODEL_DIR=$(echo "$D"/hf/hub/models--datalab-to--indra-ocr/snapshots/*)
 
 corpus_dir() { # name

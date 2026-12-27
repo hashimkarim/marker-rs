@@ -40,8 +40,10 @@ class Diff:
 
 
 def compare(job):
-    reference, port, show = job
+    reference, port, show, any_error = job
     ours, theirs = json.loads(reference.read_text()), json.loads(port.read_text())
+    if any_error and all(isinstance(side, dict) and list(side) == ["error"] for side in (ours, theirs)):
+        return [], 1, True
     diff = Diff()
     diff.walk(ours, theirs, "")
     lines = [f"DIFF: {len(diff.found)}"] if diff.found else []
@@ -62,6 +64,7 @@ def main():
     parser.add_argument("--show", type=int, default=3)
     parser.add_argument("--differing", type=Path, help="write the names of the files that differ here, if nothing else is wrong")
     parser.add_argument("--known", type=Path, help="files that must differ, each with its reason: `name: reason`")
+    parser.add_argument("--any-error", action="store_true", help="where both fail, their words may differ")
     args = parser.parse_args()
     known = {}
     if args.known:
@@ -84,7 +87,7 @@ def main():
     files = sorted(wanted & reference & port)
     same = values = errors = 0
     differing = []
-    jobs = [(args.reference / rel, args.port / rel, args.show) for rel in files]
+    jobs = [(args.reference / rel, args.port / rel, args.show, args.any_error) for rel in files]
     with ProcessPoolExecutor(int(os.environ.get("COMPARE_JOBS", "4"))) as pool:
         for rel, (lines, count, error) in zip(files, pool.map(compare, jobs, chunksize=4)):
             values += count
@@ -102,7 +105,7 @@ def main():
     if known:
         print(f"{len(known)} files are known to differ, for the reasons in {args.known}")
     print(f"{same}/{len(wanted - known.keys())} files equal, {values} values"
-          + (f"; in {errors} of them both fail with the same message" if errors else ""))
+          + (f"; in {errors} of them both fail{'' if args.any_error else ' with the same message'}" if errors else ""))
     if args.differing and not failed:
         args.differing.write_text("".join(differing))
     return 1 if failed or differing else 0
