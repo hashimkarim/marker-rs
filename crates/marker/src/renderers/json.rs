@@ -81,17 +81,17 @@ impl BlockJson {
     }
 
     /// The HTML of a block with that of its children, and its pictures.
-    fn whole_html(&self, image_blocks: &[BlockType]) -> String {
+    fn whole_html(&self, image_names: &[String]) -> String {
         let children = self.children.as_deref().unwrap_or(&[]);
         if children.is_empty() {
-            return if image_blocks.contains(&self.id.kind) {
+            return if image_names.iter().any(|n| n == self.id.kind.name()) {
                 format!("<p>{}<img src='{}'></p>", self.html, self.id)
             } else {
                 self.html.clone()
             };
         }
         let html: Vec<(String, String)> =
-            children.iter().map(|c| (c.id.to_string(), c.whole_html(image_blocks))).collect();
+            children.iter().map(|c| (c.id.to_string(), c.whole_html(image_names))).collect();
         let mut soup = Soup::parse(&self.html);
         for tag in soup.find_all(0, &["content-ref"]) {
             let id = soup.attr_str(tag, "src").unwrap_or_default();
@@ -167,7 +167,7 @@ impl Renderer {
                 blocks.push(json!({
                     "id": block.id.to_string(),
                     "block_type": block.id.kind.name(),
-                    "html": block.whole_html(&self.settings.image_blocks),
+                    "html": block.whole_html(&self.image_names),
                     "page": number,
                     "polygon": block.polygon.corners,
                     "bbox": block.polygon.bbox(),

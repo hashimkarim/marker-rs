@@ -10,6 +10,7 @@ use crate::{Result, regex, settings};
 settings! {
     /// Hides text that repeats at the top or the bottom of pages.
     IgnoreTextProcessor {
+        block_types: Vec<BlockType> = vec![BlockType::Text, BlockType::SectionHeader, BlockType::TextInlineMath],
         common_element_threshold: f64 = 0.2,
         common_element_min_blocks: usize = 3,
         max_streak: usize = 3,
@@ -20,6 +21,7 @@ settings! {
 settings! {
     /// Hides line numbers.
     LineNumbersProcessor {
+        block_types: Vec<BlockType> = vec![BlockType::Text, BlockType::TextInlineMath],
         strip_numbers_threshold: f64 = 0.6,
         min_lines_in_block: usize = 4,
         min_line_length: i64 = 10,
@@ -64,8 +66,7 @@ impl IgnoreTextProcessor {
     fn process(&self, document: &mut Document) -> Result<()> {
         let (mut first, mut last) = (Vec::new(), Vec::new());
         for i in 0..document.pages.len() {
-            let kinds = [BlockType::Text, BlockType::SectionHeader, BlockType::TextInlineMath];
-            let mut blocks = document.page_contained(i, Some(&kinds));
+            let mut blocks = document.page_contained(i, Some(&self.block_types));
             blocks.retain(|id| document.block(*id).structure.is_some());
             first.extend(blocks.first().copied());
             last.extend(blocks.last().copied());
@@ -134,7 +135,7 @@ impl LineNumbersProcessor {
 
     /// Hides numbers at the start or the end of most lines of a block.
     fn hide_line_ends(&self, document: &mut Document) {
-        for id in document.all_contained(Some(&[BlockType::Text, BlockType::TextInlineMath])) {
+        for id in document.all_contained(Some(&self.block_types)) {
             let block = document.block(id);
             if block.structure.is_none() || block.structure().len() < self.min_lines_in_block {
                 continue;
@@ -163,7 +164,7 @@ impl LineNumbersProcessor {
 
     /// Hides tall blocks of numbers.
     fn hide_blocks(&self, document: &mut Document) {
-        for id in document.all_contained(Some(&[BlockType::Text, BlockType::TextInlineMath])) {
+        for id in document.all_contained(Some(&self.block_types)) {
             let text = document.raw_text(id);
             let tokens: Vec<&str> = split_ws(&text).collect();
             let numbers = tokens.iter().filter(|t| is_digits(t)).count();

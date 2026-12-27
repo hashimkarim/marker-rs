@@ -9,6 +9,7 @@ use crate::{Result, settings};
 settings! {
     /// Marks paragraphs that go on in the next column or on the next page.
     TextProcessor {
+        block_types: Vec<BlockType> = vec![BlockType::Text, BlockType::TextInlineMath],
         column_gap_ratio: f64 = 0.02,
     }
 }
@@ -16,6 +17,13 @@ settings! {
 settings! {
     /// Joins the pieces of lines that maths cut up, before an LLM reads them.
     LineMergeProcessor {
+        block_types: Vec<BlockType> = vec![
+            BlockType::Text,
+            BlockType::TextInlineMath,
+            BlockType::Caption,
+            BlockType::Footnote,
+            BlockType::SectionHeader,
+        ],
         min_merge_pct: f64 = 0.015,
         block_expand_threshold: f64 = 0.05,
         intersection_pct_threshold: f64 = 0.5,
@@ -27,8 +35,6 @@ settings! {
 simple_processor!(TextProcessor, "TextProcessor");
 simple_processor!(LineMergeProcessor, "LineMergeProcessor");
 
-const TEXT: [BlockType; 2] = [BlockType::Text, BlockType::TextInlineMath];
-
 fn ends_with_hyphen(text: &str) -> bool {
     let mut last = strip(text).chars().rev();
     matches!(last.next(), Some('-' | '—' | '¬'))
@@ -37,7 +43,7 @@ fn ends_with_hyphen(text: &str) -> bool {
 
 impl TextProcessor {
     fn process(&self, document: &mut Document) -> Result<()> {
-        for id in document.all_contained(Some(&TEXT)) {
+        for id in document.all_contained(Some(&self.block_types)) {
             if document.block(id).structure().len() >= 2 && self.continues(document, id) {
                 document.block_mut(id).has_continuation = true;
             }
@@ -50,7 +56,7 @@ impl TextProcessor {
             return false;
         };
         let (block, after) = (document.block(id), document.block(next));
-        if !TEXT.contains(&next.kind) || after.structure.is_none() || after.ignore_for_output {
+        if !self.block_types.contains(&next.kind) || after.structure.is_none() || after.ignore_for_output {
             return false;
         }
         let (a, b) = (block.polygon.bbox(), after.polygon.bbox());
@@ -80,11 +86,10 @@ impl TextProcessor {
 
 impl LineMergeProcessor {
     fn process(&self, document: &mut Document) -> Result<()> {
-        use BlockType::*;
         if !self.use_llm {
             return Ok(());
         }
-        for id in document.all_contained(Some(&[Text, TextInlineMath, Caption, Footnote, SectionHeader])) {
+        for id in document.all_contained(Some(&self.block_types)) {
             if document.block(id).structure().len() >= 2 {
                 self.merge_lines(document, id);
             }

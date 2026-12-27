@@ -11,6 +11,7 @@ const PROMPT: &str = include_str!("prompts/inline_math.txt");
 settings! {
     /// Corrects text with formulas.
     LLMMathBlockProcessor {
+        block_types: Vec<BlockType> = vec![BlockType::TextInlineMath],
         use_llm: bool = false,
         max_concurrency: usize = 3,
         image_expansion_ratio: f64 = 0.01,
@@ -39,7 +40,7 @@ impl LLMMathBlockProcessor {
     /// a page that has many of them.
     fn blocks(&self, document: &Document) -> Vec<BlockId> {
         use BlockType::*;
-        let mut marked = document.all_contained(Some(&[TextInlineMath]));
+        let mut marked = document.all_contained(Some(&self.block_types));
         let has_maths =
             |id: &BlockId| document.contained(*id, Some(&[Line])).iter().any(|line| document.block(*line).has_math);
         let others = document.all_contained(Some(&[Text, Caption, SectionHeader, Footnote, ListItem]));

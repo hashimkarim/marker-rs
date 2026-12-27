@@ -5,6 +5,7 @@ use crate::{Result, settings};
 settings! {
     /// Joins lists across columns and pages, and nests indented items.
     ListProcessor {
+        block_types: Vec<BlockType> = vec![BlockType::ListGroup],
         ignored_block_types: Vec<BlockType> = vec![BlockType::PageHeader, BlockType::PageFooter],
         min_x_indent: f64 = 0.01,
     }
@@ -26,10 +27,10 @@ fn items(page: &Page, list: BlockId) -> Vec<BlockId> {
 
 impl ListProcessor {
     fn process(&self, document: &mut Document) -> Result<()> {
-        for id in document.all_contained(Some(&[BlockType::ListGroup])) {
+        for id in document.all_contained(Some(&self.block_types)) {
             let Some(next) = document.next_block(id, &self.ignored_block_types) else { continue };
             let after = document.block(next);
-            if next.kind != BlockType::ListGroup || after.structure.is_none() || after.ignore_for_output {
+            if !self.block_types.contains(&next.kind) || after.structure.is_none() || after.ignore_for_output {
                 continue;
             }
             let continues = if next.page == id.page {
@@ -39,7 +40,7 @@ impl ListProcessor {
             };
             document.block_mut(id).has_continuation = continues;
         }
-        for id in document.all_contained(Some(&[BlockType::ListGroup])) {
+        for id in document.all_contained(Some(&self.block_types)) {
             if !document.block(id).ignore_for_output {
                 self.indent(document.page_mut(id.page), id);
             }

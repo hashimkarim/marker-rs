@@ -10,6 +10,7 @@ use crate::{Result, regex, settings};
 settings! {
     /// Gives headings a level: larger ones a higher one.
     SectionHeaderProcessor {
+        block_types: Vec<BlockType> = vec![BlockType::SectionHeader],
         level_count: usize = 4,
         merge_threshold: f64 = 0.25,
         default_level: usize = 2,
@@ -54,7 +55,7 @@ impl SectionHeaderProcessor {
             .pages
             .iter()
             .flat_map(|p| &p.children)
-            .filter(|b| b.kind() == BlockType::SectionHeader)
+            .filter(|b| self.block_types.contains(&b.kind()))
             .map(|b| b.id)
             .collect();
         let mut heights: Vec<(BlockId, f64)> = Vec::new();
@@ -72,6 +73,9 @@ impl SectionHeaderProcessor {
             } else {
                 heights.push((id, height));
             }
+        }
+        if self.level_count == 0 && !heights.is_empty() {
+            return Err("level_count has to be at least 1".into());
         }
         let flat: Vec<f64> = heights.iter().map(|h| h.1).collect();
         let ranges = bucket_headings(&flat, self.level_count, self.merge_threshold);

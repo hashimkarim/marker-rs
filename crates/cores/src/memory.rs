@@ -111,7 +111,10 @@ mod tests {
 
     #[test]
     fn reads_what_is_available() {
-        assert_eq!(available_in("MemTotal: 100 kB\nMemFree: 10 kB\nMemAvailable:  40 kB\nCached: 20 kB\n"), Some(40960));
+        assert_eq!(
+            available_in("MemTotal: 100 kB\nMemFree: 10 kB\nMemAvailable:  40 kB\nCached: 20 kB\n"),
+            Some(40960)
+        );
         assert_eq!(available_in("MemTotal: 100 kB\nMemFree: 10 kB\nBuffers: 1 kB\nCached: 20 kB\n"), Some(30720));
         assert_eq!(available_in(""), None);
         assert!(available() > 0);

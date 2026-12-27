@@ -76,6 +76,21 @@ fn role(kind: BlockType, text: &str) -> Role {
     }
 }
 
+/// The same for a scan, where layout and text are less certain.
+fn scan_role(kind: BlockType, text: &str, bbox: &[f64; 4], size: [f64; 2]) -> Role {
+    // "Fig. 3 Symmetrical blade", "Flgure !. - Airplane", "figure s. - Sampler"
+    regex!(NAMED, r"^~*(?i:[fp][il1!][a-z0-9]ure|fig\.?)~*(?:\p{Nd}+[-.a-z]*~+\p{Lu}|\S{1,3}~*[.,]?~*[-—–_®])");
+    let words = split_ws(text).count();
+    let in_margin =
+        bbox[3] < 0.12 * size[1] || bbox[1] > 0.9 * size[1] || bbox[0] > 0.85 * size[0] || bbox[2] < 0.15 * size[0];
+    match role(kind, text) {
+        // The number of the figure in the header of its page.
+        Role::Caption if words <= 3 && in_margin => Role::Other,
+        Role::Body | Role::Label | Role::Heading | Role::Other if NAMED.is_match(text) => Role::Caption,
+        role => role,
+    }
+}
+
 impl FigureBuilder {
     pub fn build(&self, document: &mut Document) -> Result<()> {
         // Without its image, a figure would take its labels out of the text.
@@ -91,18 +106,15 @@ impl FigureBuilder {
         figures::drop_repeated(&mut pages);
         // The borders of images are looked for in these.
         let is_photo = |m: &pdfium::Mark| m.is_image && m.bbox[2] - m.bbox[0] >= 24.0 && m.bbox[3] - m.bbox[1] >= 24.0;
-        let needs = |i: &usize| !pages[*i].is_scan() && pages[*i].marks.iter().any(is_photo);
+        let needs = |i: &usize| pages[*i].is_scan() || pages[*i].marks.iter().any(is_photo);
         render(document, &*provider, (0..pages.len()).filter(needs).collect(), false)?;
         let mut illustrated = Vec::new();
         for (i, mut page) in pages.into_iter().enumerate() {
             free_captions(&mut document.pages[i], &*provider, page.size);
-            let (texts, lines, own) = texts(document, i, &*provider, page.size);
+            let (texts, lines, own) = texts(document, i, &*provider, page.size, page.is_scan());
             page.lines = lines.clone();
             let size = page.size;
             if page.is_scan() {
-                if !lines.iter().any(|l| l.role == Role::Caption) {
-                    continue;
-                }
                 let image = document.page_image(&document.pages[i], false)?;
                 page.read_scan(&gray_of(&image));
             }
@@ -198,19 +210,27 @@ fn texts(
     i: usize,
     provider: &dyn Provider,
     size: [f64; 2],
+    is_scan: bool,
 ) -> (Vec<Text>, Vec<Line>, Vec<OwnLine>) {
     let page = &document.pages[i];
     let own = page.block.polygon.size();
     let to_points = |p: &Polygon| p.rescale(own, size).bbox();
     let text = |id: &BlockId| {
         let text = document.raw_text(*id);
-        Text { id: *id, bbox: to_points(&page.block(*id).polygon), role: role(id.kind, &text), text, caption: None }
+        let bbox = to_points(&page.block(*id).polygon);
+        let role = if is_scan { scan_role(id.kind, &text, &bbox, size) } else { role(id.kind, &text) };
+        Text { id: *id, bbox, role, text, caption: None }
     };
     let mut blocks: Vec<Text> = page.structure().iter().map(text).collect();
     let own_lines = provider.page_lines(page.number());
     if own_lines.is_empty() {
-        let line =
-            |(n, b): (usize, &Text)| Line { bbox: b.bbox, role: b.role, words: split_ws(&b.text).count(), block: n };
+        let line = |(n, b): (usize, &Text)| Line {
+            bbox: b.bbox,
+            role: b.role,
+            words: split_ws(&b.text).count(),
+            long_words: long_words(&b.text),
+            block: n,
+        };
         let lines = blocks.iter().enumerate().map(line).collect();
         return (blocks, lines, texts_only(page, document));
     }
@@ -229,13 +249,17 @@ fn texts(
             id.kind == BlockType::Line && (0..4).all(|k| (other[k] - bbox[k]).abs() < 0.5)
         };
         let id = best.and_then(|(n, _)| page.block(blocks[n].id).structure().iter().find(is_same).copied());
-        lines.push(Line { bbox, role, words: split_ws(&text).count(), block });
+        lines.push(Line { bbox, role, words: split_ws(&text).count(), long_words: long_words(&text), block });
         own.push(OwnLine { text, id });
     }
     for (n, block) in blocks.iter_mut().enumerate() {
         split_caption(n, block, &mut lines, &own);
     }
     (blocks, lines, own)
+}
+
+fn long_words(text: &str) -> usize {
+    split_ws(text).filter(|w| w.chars().filter(|c| c.is_alphabetic()).count() >= 3).count()
 }
 
 fn texts_only(page: &Page, document: &Document) -> Vec<OwnLine> {

@@ -1,61 +1,20 @@
-//! What the picture of a page shows: the drawings of a scan, and where an
-//! image's blank border ends.
+//! Whether a page is a scan, and where an image's blank border ends.
 
-use imgops::{Gray, Image, Rgb, connected_components, ink};
+use imgops::Rgb;
 use pdfium::Mark;
 
-use crate::geometry::{Box4, area, height, inside, width};
-use crate::{BACKGROUND, Line, Page, Role};
-
-/// The smallest size of a connected line drawing, in points: more than any
-/// letter or bracket has.
-const LONG: f64 = 40.0;
-const SHORT: f64 = 20.0;
+use crate::geometry::{Box4, area, width};
+use crate::{BACKGROUND, Page};
 
 impl Page {
     /// Whether the page is one image, whose figures are no objects.
     pub fn is_scan(&self) -> bool {
         // Some scans are cut into strips from side to side.
-        let is_strip = |m: &&Mark| m.is_image && width(&m.bbox) > 0.9 * self.size[0];
+        // What was read from a scan is hidden. Text that can be seen, more than
+        // a stamp, has a picture as its background.
+        let is_read = |m: &Mark| m.texts_after[0] <= m.texts_after[1] / 2;
+        let is_strip = |m: &&Mark| m.is_image && is_read(m) && width(&m.bbox) > 0.9 * self.size[0];
         self.marks.iter().filter(is_strip).map(|m| area(&m.bbox)).sum::<f64>() > BACKGROUND * self.area()
-    }
-
-    /// Replaces the marks of a scan with what its image shows: connected ink
-    /// larger than text as drawings, and the rest as labels.
-    pub fn read_scan(&mut self, image: &Gray) {
-        let scale = [self.size[0] / image.w as f64, self.size[1] / image.h as f64];
-        let mask = Image::from_vec(image.w, image.h, ink(image));
-        let (_, found) = connected_components(&mask, true);
-        self.marks.clear();
-        self.has_scan = true;
-        for c in found {
-            let (x, y) = (c.left as f64 * scale[0], c.top as f64 * scale[1]);
-            let bbox = [x, y, x + c.width as f64 * scale[0], y + c.height as f64 * scale[1]];
-            let (short, long) = (width(&bbox).min(height(&bbox)), width(&bbox).max(height(&bbox)));
-            if long >= LONG && short >= SHORT {
-                let fill = Some([0, 0, 0, 255]);
-                self.marks.push(Mark {
-                    bbox,
-                    is_image: false,
-                    fill,
-                    stroke: None,
-                    is_slanted: true,
-                    is_connector: false,
-                });
-            } else if long >= 3.0 {
-                self.specks.push(bbox);
-            }
-        }
-        // A text that was read where a drawing is was read wrongly.
-        for line in &mut self.lines {
-            let is_over = |m: &Mark| inside(&m.bbox, &line.bbox).max(inside(&line.bbox, &m.bbox)) > 0.3;
-            if line.role != Role::Caption && self.marks.iter().any(is_over) {
-                line.role = Role::Label;
-            }
-        }
-        let is_read = |b: &Box4, l: &Line| l.role != Role::Label && inside(b, &l.bbox) > 0.5;
-        let lines = &self.lines;
-        self.specks.retain(|b| !lines.iter().any(|l| is_read(b, l)));
     }
 }
 

@@ -31,7 +31,13 @@ pub struct Mark {
     pub is_slanted: bool,
     /// Whether a path is a line with bends, as between the boxes of a chart.
     pub is_connector: bool,
+    /// For an image, how many texts are drawn after it: those that can be
+    /// seen, and the others.
+    pub texts_after: [usize; 2],
 }
+
+/// How a text is drawn that cannot be seen, as over a scan.
+const INVISIBLE: c_int = 3;
 
 const IDENTITY: Matrix = Matrix { a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 0.0, f: 0.0 };
 
@@ -106,6 +112,8 @@ impl Page {
                 }
                 let kind = (fns.FPDFPageObj_GetType)(raw);
                 if kind == PAGEOBJ_TEXT {
+                    let is_hidden = (fns.FPDFTextObj_GetTextRenderMode)(raw) == INVISIBLE;
+                    out.iter_mut().filter(|m| m.is_image).for_each(|m| m.texts_after[usize::from(is_hidden)] += 1);
                     continue;
                 }
                 let Some(visible) = self.clip(raw, matrix, visible) else { continue };
@@ -159,7 +167,15 @@ impl Page {
                     (fns.FPDFPageObj_GetMatrix)(raw, &mut own);
                     let own = combine(&own, matrix);
                     let boxes = parts.iter().filter_map(|b| overlap(transform(*b, &own), visible));
-                    let part = |b| Mark { bbox: self.show(b), is_image: false, fill, stroke, is_slanted, is_connector };
+                    let part = |b| Mark {
+                        bbox: self.show(b),
+                        is_image: false,
+                        fill,
+                        stroke,
+                        is_slanted,
+                        is_connector,
+                        texts_after: [0; 2],
+                    };
                     out.extend(boxes.map(part));
                     continue;
                 }
@@ -170,6 +186,7 @@ impl Page {
                     stroke,
                     is_slanted,
                     is_connector,
+                    texts_after: [0; 2],
                 });
             }
         }

@@ -14,6 +14,10 @@ pub type Config = Map<String, Value>;
 /// A setting that can be read from a config value.
 pub trait Setting: Sized {
     fn read(value: &Value) -> Option<Self>;
+
+    fn read_all(value: &Value) -> Option<Vec<Self>> {
+        value.as_array()?.iter().map(Self::read).collect()
+    }
 }
 
 impl Setting for bool {
@@ -58,6 +62,12 @@ impl Setting for BlockType {
     fn read(value: &Value) -> Option<Self> {
         value.as_str()?.parse().ok()
     }
+
+    /// Python never makes block types of the names in a config file, so they
+    /// match no block, and whatever is there stands for an empty list.
+    fn read_all(value: &Value) -> Option<Vec<Self>> {
+        (value.is_array() || value.is_string()).then(Vec::new)
+    }
 }
 
 impl<T: Setting> Setting for Option<T> {
@@ -68,7 +78,7 @@ impl<T: Setting> Setting for Option<T> {
 
 impl<T: Setting> Setting for Vec<T> {
     fn read(value: &Value) -> Option<Self> {
-        value.as_array()?.iter().map(T::read).collect()
+        T::read_all(value)
     }
 }
 

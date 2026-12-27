@@ -8,6 +8,7 @@
 
 mod geometry;
 mod pixels;
+mod scan;
 
 use std::collections::HashMap;
 
@@ -49,6 +50,8 @@ pub struct Line {
     pub bbox: Box4,
     pub role: Role,
     pub words: usize,
+    /// Of these, the words with three letters or more.
+    pub long_words: usize,
     /// The number of the block that the line belongs to; captions with the
     /// same number are one.
     pub block: usize,
@@ -60,9 +63,7 @@ pub struct Page {
     pub size: [f64; 2],
     pub marks: Vec<Mark>,
     pub lines: Vec<Line>,
-    has_scan: bool,
-    /// Ink of a scan that no text was read from.
-    specks: Vec<Box4>,
+    ink: Option<scan::Ink>,
 }
 
 impl Page {
@@ -240,6 +241,11 @@ impl Page {
             let share = area(b) / self.area();
             let is_frame = !mark.is_image && !mark.is_slanted;
             if share > BACKGROUND || is_frame && (share > 0.7 || self.is_band(b)) || self.holds_text(mark) {
+                continue;
+            }
+            // The banner of a slide, from side to side along its edge.
+            let is_at_edge = b[1] < 2.0 || b[3] > self.size[1] - 2.0;
+            if mark.is_image && width(b) > 0.98 * self.size[0] && height(b) < 0.25 * self.size[1] && is_at_edge {
                 continue;
             }
             // The blurred shadow of a line of text is an image, too.
@@ -423,14 +429,13 @@ impl Page {
 
     /// Adds the labels and lines at the edge of a figure.
     fn complete(&self, bbox: Box4, rules: &[&Mark]) -> Box4 {
-        let reach = if self.has_scan { 6.0 } else { 10.0 };
         let mut out = bbox;
         for _ in 0..6 {
             let before = out;
-            let labels = self.lines.iter().filter(|l| l.role == Role::Label && !self.has_scan).map(|l| &l.bbox);
-            for label in labels.chain(&self.specks) {
+            let labels = self.lines.iter().filter(|l| l.role == Role::Label).map(|l| &l.bbox);
+            for label in labels {
                 let wider = union(&out, label);
-                if gap(label, &out) > reach || inside(label, &out) > 0.99 || self.adds_flow(&out, &wider) {
+                if gap(label, &out) > 10.0 || inside(label, &out) > 0.99 || self.adds_flow(&out, &wider) {
                     continue;
                 }
                 out = wider;
@@ -510,9 +515,10 @@ impl Page {
     }
 
     pub fn figures(mut self) -> Vec<Figure> {
-        if !self.has_scan {
-            self.settle_tall_lines();
+        if self.ink.is_some() {
+            return self.scan_figures();
         }
+        self.settle_tall_lines();
         let visible: Vec<(Mark, Shape)> = self.visible().into_iter().map(|(m, s)| (m.clone(), s)).collect();
         let marks: Vec<(&Mark, Shape)> = visible.iter().map(|(m, s)| (m, *s)).collect();
         let rules: Vec<&Mark> = marks.iter().filter(|m| m.1 == Shape::Rule).map(|m| m.0).collect();
@@ -538,9 +544,7 @@ impl Page {
                         let b = self.add_rules(clusters[*i].bbox, &caption, &rules);
                         gap(&b, &caption) < 40.0
                     };
-                    if !found.iter().any(|i| clusters[*i].is_figure)
-                        && (self.has_scan || found.len() < 5 && !found.iter().any(near))
-                    {
+                    if !found.iter().any(|i| clusters[*i].is_figure) && found.len() < 5 && !found.iter().any(near) {
                         found.clear();
                     }
                 }
@@ -555,9 +559,6 @@ impl Page {
             clusters.retain(|c| inside(&c.bbox, &bbox) < 0.8);
             let is_image = parts.iter().all(|c| c.is_image);
             out.push(Figure { bbox: self.complete(bbox, &rules), is_image, caption: Some(block), labels: Vec::new() });
-        }
-        if self.has_scan {
-            return self.with_labels(out);
         }
         self.join_drawings(&mut clusters);
         let least = 0.0023 * self.area();
@@ -643,6 +644,7 @@ mod tests {
             stroke: Some([200, 0, 0, 255]),
             is_slanted: true,
             is_connector: false,
+            texts_after: [0; 2],
         }
     }
 
@@ -655,7 +657,13 @@ mod tests {
     }
 
     fn line(bbox: Box4, role: Role, block: usize) -> Line {
-        Line { bbox, role, words: if role == Role::Label { 1 } else { 12 }, block }
+        Line {
+            bbox,
+            role,
+            words: if role == Role::Label { 1 } else { 12 },
+            long_words: if role == Role::Label { 1 } else { 8 },
+            block,
+        }
     }
 
     fn found(marks: Vec<Mark>, lines: Vec<Line>) -> Vec<Figure> {
@@ -722,5 +730,8 @@ mod tests {
             |from: usize| (from..4).map(|i| 200.0 * i as f64).map(|y| photo([0.0, y, 600.0, y + 200.0])).collect();
         assert!(Page::new(SIZE, strips(0)).is_scan());
         assert!(!Page::new(SIZE, strips(1)).is_scan());
+        // A slide with a picture as its background.
+        let slide = Mark { texts_after: [1, 0], ..photo([0.0, 0.0, 600.0, 800.0]) };
+        assert!(!Page::new(SIZE, vec![slide]).is_scan());
     }
 }

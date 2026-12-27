@@ -166,14 +166,20 @@ def block_state(block):
 
 
 @functools.cache
-def converter(config, renderer="markdown.MarkdownRenderer"):
+def model_dict():
     from marker.models import create_model_dict
+
+    return create_model_dict()
+
+
+@functools.cache
+def converter(config, renderer="markdown.MarkdownRenderer"):
     from marker.util import strings_to_classes
 
     config = json.loads(config)
     service = config.get("llm_service")
     kind = strings_to_classes([config.get("converter_cls", "marker.converters.pdf.PdfConverter")])[0]
-    return kind(create_model_dict(), renderer=f"marker.renderers.{renderer}", config=config, llm_service=service)
+    return kind(model_dict(), renderer=f"marker.renderers.{renderer}", config=config, llm_service=service)
 
 
 def make_cells(document, parse):
@@ -298,6 +304,22 @@ def no_ocr(path):
 @stage
 def fast(path):
     return document(path, mode="fast")
+
+
+@stage
+def configs(path):
+    """The outputs with each of the settings in configs.json. Messages about
+    bad settings are not compared, only that there is one."""
+    out = []
+    for config in json.loads(Path(__file__).with_name("configs.json").read_text()):
+        converter.cache_clear()
+        try:
+            result = document(path, **config)
+            del result["steps"]
+        except Exception:
+            result = {"error": True}
+        out.append({"settings": config, **result})
+    return out
 
 
 @stage

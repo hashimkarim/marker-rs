@@ -103,11 +103,22 @@ pub struct Rendered {
 pub struct Renderer {
     format: Format,
     settings: BaseRenderer,
+    /// `image_blocks` as names. Those in a config file match no block, but the
+    /// chunks compare names.
+    image_names: Vec<String>,
 }
 
 impl Renderer {
     pub fn new(format: Format, config: &Config) -> Result<Self> {
-        Ok(Renderer { format, settings: BaseRenderer::named(format.class(), config)? })
+        let settings = BaseRenderer::named(format.class(), config)?;
+        let mut image_names = settings.image_blocks.iter().map(|b| b.name().to_owned()).collect();
+        for key in ["image_blocks".to_owned(), format!("{}_image_blocks", format.class())] {
+            if let Some(names) = config.get(&key) {
+                let names = names.as_array().into_iter().flatten();
+                image_names = names.filter_map(|n| n.as_str().map(str::to_owned)).collect();
+            }
+        }
+        Ok(Renderer { format, settings, image_names })
     }
 
     pub fn render(&self, document: &mut Document) -> Result<Rendered> {

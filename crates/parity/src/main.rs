@@ -275,6 +275,23 @@ fn llm_config() -> marker::config::Config {
     serde_json::from_str(&text).expect("LLM_CONFIG is a JSON object")
 }
 
+/// The outputs with each of the settings in `parity/configs.json`.
+fn configs(path: &Path) -> Result<Value, Error> {
+    let all = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../parity/configs.json");
+    let all: Vec<marker::config::Config> = serde_json::from_str(&std::fs::read_to_string(all)?)?;
+    let run = |config: marker::config::Config| {
+        let mut out = json!({"settings": config.clone()});
+        match document(path, config) {
+            Ok(Value::Object(result)) => {
+                out.as_object_mut().unwrap().extend(result.into_iter().filter(|(name, _)| name != "steps"));
+            }
+            _ => out["error"] = true.into(),
+        }
+        out
+    };
+    Ok(all.into_iter().map(run).collect())
+}
+
 /// Every block with all its data, as the debug processor writes them.
 fn debug(path: &Path) -> Result<Value, Error> {
     use marker::converter::{Converter, Kind};
@@ -404,6 +421,7 @@ fn main() -> Result<(), Error> {
         "table_balanced" => |path: &Path| document(path, special("table.TableConverter", "balanced")),
         "ocr" => |path: &Path| document(path, special("ocr.OCRConverter", "fast")),
         "ocr_balanced" => |path: &Path| document(path, special("ocr.OCRConverter", "balanced")),
+        "configs" => configs,
         "llm" => |path: &Path| document(path, llm_config()),
         _ => return Err(format!("unknown stage {stage}").into()),
     };

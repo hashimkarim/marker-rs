@@ -24,21 +24,33 @@ settings! {
     }
 }
 
-/// Sets code in lines with the spaces that its place on the page implies.
-#[derive(Default)]
-pub struct CodeProcessor;
+settings! {
+    /// Sets code in lines with the spaces that its place on the page implies.
+    CodeProcessor {
+        block_types: Vec<BlockType> = vec![BlockType::Code],
+    }
+}
 
-/// Moves footnotes and page footers to the end of their page.
-#[derive(Default)]
-pub struct FootnoteProcessor;
+settings! {
+    /// Moves footnotes and page footers to the end of their page.
+    FootnoteProcessor {
+        block_types: Vec<BlockType> = vec![BlockType::Footnote],
+    }
+}
 
-/// Moves page headers to the start of their page.
-#[derive(Default)]
-pub struct PageHeaderProcessor;
+settings! {
+    /// Moves page headers to the start of their page.
+    PageHeaderProcessor {
+        block_types: Vec<BlockType> = vec![BlockType::PageHeader],
+    }
+}
 
-/// Collects the headings.
-#[derive(Default)]
-pub struct DocumentTocProcessor;
+settings! {
+    /// Collects the headings.
+    DocumentTocProcessor {
+        block_types: Vec<BlockType> = vec![BlockType::SectionHeader],
+    }
+}
 
 /// Adds the anchors that links point to.
 #[derive(Default)]
@@ -123,7 +135,7 @@ impl BlankPageProcessor {
 
 impl CodeProcessor {
     fn process(&self, document: &mut Document) -> Result<()> {
-        for id in document.all_contained(Some(&[BlockType::Code])) {
+        for id in document.all_contained(Some(&self.block_types)) {
             if document.block(id).html().is_none() {
                 document.block_mut(id).code = Some(code_text(document, id));
             }
@@ -162,7 +174,7 @@ impl FootnoteProcessor {
                     structure.push(id);
                 }
             }
-            for id in document.page_contained(i, Some(&[BlockType::Footnote])) {
+            for id in document.page_contained(i, Some(&self.block_types)) {
                 let Some(&span) = document.contained(id, Some(&[BlockType::Span])).first() else { continue };
                 if let Some(span) = &mut document.block_mut(span).span
                     && span.text.starts_with(|c: char| c.is_ascii_digit() || !is_alnum(c) && c != '_')
@@ -178,7 +190,7 @@ impl FootnoteProcessor {
 impl PageHeaderProcessor {
     fn process(&self, document: &mut Document) -> Result<()> {
         for i in 0..document.pages.len() {
-            let headers = document.page_contained(i, Some(&[BlockType::PageHeader]));
+            let headers = document.page_contained(i, Some(&self.block_types));
             let page = &mut document.pages[i];
             page.block.remove_from_structure(&headers);
             page.structure_mut().splice(..0, headers);
@@ -189,7 +201,7 @@ impl PageHeaderProcessor {
 
 impl DocumentTocProcessor {
     fn process(&self, document: &mut Document) -> Result<()> {
-        let headings = document.all_contained(Some(&[BlockType::SectionHeader])).into_iter();
+        let headings = document.all_contained(Some(&self.block_types)).into_iter();
         let toc = headings.map(|id| {
             let block = document.block(id);
             TocItem {

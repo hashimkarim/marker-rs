@@ -165,7 +165,12 @@ pub fn decode(streams: &[&[u8]], colors: Colors) -> Result<Samples> {
 }
 
 /// `None` if the data ends too early.
-unsafe fn read(info: &mut jpeg_decompress_struct, streams: &[&[u8]], colors: Colors, too_large: &mut Option<crate::Error>) -> Option<Samples> {
+unsafe fn read(
+    info: &mut jpeg_decompress_struct,
+    streams: &[&[u8]],
+    colors: Colors,
+    too_large: &mut Option<crate::Error>,
+) -> Option<Samples> {
     const HEADER_OK: i32 = 1;
     let (last, tables) = streams.split_last()?;
     // SAFETY: see `decode`; each row pointer is into `data`, which has room for

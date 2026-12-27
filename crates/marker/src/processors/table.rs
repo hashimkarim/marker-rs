@@ -10,12 +10,11 @@ use crate::table_recon::{is_clean, reconstruct, table_lines};
 use crate::util::{crop, intersection_area};
 use crate::{Result, log, settings};
 
-const TABLES: [BlockType; 3] = [BlockType::Table, BlockType::TableOfContents, BlockType::Form];
-
 settings! {
     /// Gives tables their HTML: from the PDF's text where that is enough,
     /// from an image of the table otherwise.
     TableProcessor {
+        block_types: Vec<BlockType> = vec![BlockType::Table, BlockType::TableOfContents, BlockType::Form],
         mode: String = "balanced".into(),
         ocr_backend: String = "auto".into(),
         /// The least score of a table made from text; 0.75 in balanced mode
@@ -42,7 +41,7 @@ impl Processor for TableProcessor {
 
     fn run(&self, document: &mut Document, context: &Context) -> Result<()> {
         let tables: Vec<Vec<BlockId>> =
-            (0..document.pages.len()).map(|i| document.page_contained(i, Some(&TABLES))).collect();
+            (0..document.pages.len()).map(|i| document.page_contained(i, Some(&self.block_types))).collect();
         let total: usize = tables.iter().map(Vec::len).sum();
         if total == 0 {
             return Ok(());

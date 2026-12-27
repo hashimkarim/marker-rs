@@ -42,6 +42,10 @@ impl Processor for EquationProcessor {
         let reader = Reader::select(&self.mode, &self.ocr_backend);
         let reads_text = self.ocr_inline_math.unwrap_or(self.mode == "balanced" && reader == Reader::Surya);
         let with_maths = if reads_text { self.text_with_maths(document) } else { HashSet::new() };
+        if self.block_types.is_empty() != self.inline_math_block_types.is_empty() && !document.pages.is_empty() {
+            // One is Python's own tuple, the other a list from the config.
+            return Err("block_types and inline_math_block_types can only be set together".into());
+        }
         let kinds: Vec<BlockType> = self.block_types.iter().chain(&self.inline_math_block_types).copied().collect();
         let (mut images, mut layouts, mut targets) = (Vec::new(), Vec::new(), Vec::new());
         for (i, page) in document.pages.iter().enumerate() {

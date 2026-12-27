@@ -64,8 +64,7 @@ fn call(name: &str, args: &[Value]) -> Option<Value> {
                 Ok(Parsed::Print(_)) => "exit".into(),
                 Ok(Parsed::Run { argument, values }) => {
                     let (config, service) = (config::config(&values).ok()?, config::llm_service(&values));
-                    let mut out =
-                        json!({"argument": argument, "values": values, "config": config, "service": service});
+                    let mut out = json!({"argument": argument, "values": values, "config": config, "service": service});
                     // What the port adds is a value, off, and no part of the settings.
                     for name in ADDED {
                         assert_eq!(out["values"].as_object_mut()?.shift_remove(name), Some(false.into()));
