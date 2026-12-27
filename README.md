@@ -3,7 +3,7 @@
 A Rust port of [Marker](https://github.com/datalab-to/marker) 2.2.1, which
 converts PDFs and other documents to Markdown, JSON, HTML and chunks.
 
-Status: complete and reviewed once. `no_ocr` and `fast`
+Status: complete, and reviewed twice by others than its author. `no_ocr` and `fast`
 give the same output as Marker on the test files, and so do `balanced` and
 `vllm` when the model gives the same answers. [docs/PORT.md](docs/PORT.md) has
 the comparisons, the cost, and every known difference.
@@ -13,6 +13,12 @@ source env.sh
 cargo build --release
 "$CARGO_TARGET_DIR"/release/marker_single paper.pdf --mode fast --extract_figures
 ```
+
+`tools/package.sh <folder>` makes a folder that runs without this setup: the
+programs with PDFium and ONNX Runtime next to them, and the licences. It is for
+Linux with glibc. The first run downloads the models (110 MB) to `~/.cache`.
+HTML and office files also need Pango from the system. The programs send no
+usage data; ONNX Runtime's own reports to Microsoft are turned off.
 
 `--extract_figures` is not in Marker: it keeps the pictures and drawings of a
 PDF in the modes without a large model. On 16 PDFs it had never seen, half of

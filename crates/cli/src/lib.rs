@@ -52,6 +52,9 @@ pub(crate) fn keep_memory() {
 /// Runs a command to its end and stops what it started, or does the part of a
 /// worker if this process is one.
 pub fn run(command: fn() -> Command, action: fn(Option<String>, Values) -> Result<()>) -> ExitCode {
+    // ONNX Runtime reports the machine to Microsoft as it loads, before its
+    // interface can turn that off. No other thread runs yet.
+    unsafe { std::env::set_var("ORT_DISABLE_TELEMETRY", "1") };
     if let Some(kind) = worker::kind() {
         return match if kind == "batch" { batch::work() } else { server::work() } {
             Ok(()) => ExitCode::SUCCESS,
