@@ -13,3 +13,5 @@ export TMPDIR="$MARKER_RS_DATA/tmp"
 export PATH="$MARKER_RS_DATA/tools/bin:$HOME/.cargo/bin:$PATH"
 export PDFIUM_LIB="$MARKER_RS_DATA/tools/libpdfium.so"
 export ORT_DYLIB_PATH="$MARKER_RS_DATA/tools/libonnxruntime.so"
+# No core dumps: systemd stores them on the system disk.
+ulimit -S -c 0
