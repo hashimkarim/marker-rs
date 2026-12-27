@@ -2,13 +2,10 @@
 # parity/surya.sh <balanced|vllm> <made-up|real>: compare a mode that needs
 # Surya. Both sides ask parity/surya_server.py, which gives the same answer to
 # the same question. `made-up` answers need no model; `real` ones come from
-# llama-server the first time and are kept. A question that only the port asks
-# counts as new in the second line of counts and has to be explained.
-set -uo pipefail
-source "$(dirname "$0")/../env.sh"
-source "$(dirname "$0")/alone.sh"
-stage=$1 answers=$2 here=$(dirname "$0") D=$MARKER_RS_DATA
-port=$((8700 + RANDOM % 200)) py=$D/envs/marker/bin/python
+# llama-server the first time and are kept. What both sides ask is compared too.
+source "$(dirname "$0")/common.sh"
+stage=$1 answers=$2 status=0
+port=$((8700 + RANDOM % 200))
 export HOME=$D/home; mkdir -p "$HOME" "$D/answers"
 upstream=
 if [[ $answers == real ]]; then
@@ -23,24 +20,16 @@ if [[ $answers == real ]]; then
 else
   export SURYA_INFERENCE_BACKEND=vllm
 fi
-"$py" "$here/surya_server.py" $port "$D/answers/$stage-$answers.sqlite" $upstream 2> "$D/tmp/surya-server.log" &
+"$PY" "$here/surya_server.py" $port "$D/answers/$stage-$answers.sqlite" $upstream 2> "$D/tmp/surya-server.log" &
 server=$!
 trap 'kill $server ${llama:-}' EXIT
 export SURYA_INFERENCE_URL=http://127.0.0.1:$port/v1 DISABLE_TQDM=1
-until curl -sf "http://127.0.0.1:$port/health" > /dev/null; do sleep 0.2; done
-export INDRA_OCR_MODEL_DIR=$(echo "$D"/hf/hub/models--datalab-to--indra-ocr/snapshots/*) PARITY_JOBS=${PARITY_JOBS:-3}
+until curl -sf "http://127.0.0.1:$port/health" > /dev/null; do kill -0 $server || exit 1; sleep 0.2; done
+export PARITY_JOBS=${PARITY_JOBS:-3}
 for corpus in ${CORPORA:-docs olmocr}; do
-  in=$D/bench/docs; [[ $corpus == olmocr ]] && in=$D/bench/olmocr/pdfs
-  [[ $corpus == docs || $corpus == olmocr ]] || in=$D/bench/$corpus
-  ref=$D/stages/ref/$stage-$answers/$corpus rs=$D/stages/rs/$stage-$answers/$corpus
-  if [[ ${REF:-0} == 1 || ! -d $ref ]]; then
-    nice "$py" "$here/reference.py" "$stage" "$in" "$ref" 2> "$D/tmp/surya-$stage-py.log"
-  fi
-  echo "after Python: $(curl -s "http://127.0.0.1:$port/count")"
-  nice "$D/target/release/parity" "$stage" "$in" "$rs" 2> "$D/tmp/surya-$stage-rs.log"
-  echo "after the port: $(curl -s "http://127.0.0.1:$port/count")"
+  in=$(corpus_dir "$corpus") ref=$STAGES/ref/$stage-$answers/$corpus rs=$STAGES/rs/$stage-$answers/$corpus
   echo "== $stage, $answers answers, $corpus"
-  list=$D/tmp/$stage-$answers-$corpus.differing
-  python3 "$here/compare.py" "$ref" "$rs" --differing "$list"
-  repeat_alone "$stage" "$in" "$list" "$D/stages/alone/$stage-$answers/$corpus" 2> /dev/null
+  [[ -f $ref.questions ]] || rm -rf "$ref"
+  with_questions "http://127.0.0.1:$port" "$stage" "$in" "$ref" "$rs" 2> "$D/tmp/surya-$stage.log" || status=1
 done
+verdict $status

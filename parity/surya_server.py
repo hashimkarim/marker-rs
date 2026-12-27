@@ -6,7 +6,7 @@ Answers are kept by what was asked: the prompt, the pixels and the settings.
 With an upstream server, new questions go there, so that a second run gets the
 answers of the first. Without one, answers are made up from the question; they
 come in every form and with every defect that the client has to handle.
-GET /count tells how many questions were new, known, or failed on purpose.
+GET /questions gives what was asked since the last time, the pixels as a checksum.
 """
 
 import base64
@@ -28,7 +28,7 @@ LABELS = ("Caption Footnote Equation-Block List-Group Page-Header Page-Footer Im
           "Complex-Block Code-Block Form Table-Of-Contents Figure Chemical-Block Diagram Bibliography Blank-Page Picture Odd").split()
 WORDS = ("the of and <b>bold</b> <i>x</i> <math>x^2 + \\frac{a}{b}</math> results, 12.5 % (Fig. 3) naïve “quoted” &amp; &lt;tag&gt; "
          "日本語 Привет e.g. co- operation [1] <sup>2</sup> H<sub>2</sub>O https://example.org don’t").split(" ")
-lock, count = threading.Lock(), {"new": 0, "known": 0, "failed": 0}
+lock, asked_for = threading.Lock(), []
 
 
 def words(rng, most=30):
@@ -122,8 +122,11 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
-        if self.path == "/count":
-            return self.reply(200, count)
+        if self.path == "/questions":
+            with lock:
+                out = sorted(asked_for)
+                asked_for.clear()
+            return self.reply(200, out)
         self.reply(200, {"data": [{"id": MODEL}]} if self.path.endswith("/models") else {"status": "ok"})
 
     def do_POST(self):
@@ -135,8 +138,8 @@ class Handler(BaseHTTPRequestHandler):
         asked = json.dumps([prompt, pixels.size, pixels.mode, rest], sort_keys=True).encode()
         key = hashlib.sha256(asked + pixels.tobytes()).hexdigest()
         with lock:
+            asked_for.append(f"{key} {json.dumps([prompt, pixels.size, rest], sort_keys=True)}")
             row = db.execute("select answer from answers where key = ?", (key,)).fetchone()
-            count["known" if row else "new"] += 1
         if row:
             return self.reply(200, json.loads(row[0]))
         if upstream:
@@ -146,9 +149,6 @@ class Handler(BaseHTTPRequestHandler):
         else:
             made = made_up(prompt["text"], key)
             if made == 500:  # the same for everyone, and not kept
-                with lock:
-                    count["new"] -= 1
-                    count["failed"] += 1
                 return self.reply(500, {"error": "made up"})
             chances = [{"token": "x", "logprob": math.log(random.Random(key + str(i)).random())} for i in range(5)]
             answer = {"id": key, "object": "chat.completion", "created": 0, "model": MODEL, "choices": [{

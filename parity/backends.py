@@ -15,6 +15,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 DATA = Path(os.environ["MARKER_RS_DATA"])
+PROGRAMS = Path(os.environ.get("PARITY_PROGRAMS", DATA / "target/release"))
 WORK = DATA / "tmp/backends"
 FILE = next((DATA / "bench/sub10").glob("*.pdf"))
 MODEL = "datalab-to/surya-ocr-2.5"
@@ -135,13 +136,14 @@ def main() -> None:
     base, bad = prepare(), 0
     for name in sys.argv[1:] or CASES:
         python = run("python", [DATA / "envs/marker/bin/python", "-c", PYTHON], name, base)
-        rust = run("rust", [DATA / "target/release/marker_single"], name, base)
+        rust = run("rust", [PROGRAMS / "marker_single"], name, base)
         different = [k for k in python | rust if python.get(k) != rust.get(k)]
         print(f"{name}: {'DIFFERENT' if different else f'equal, {len(python)} things'}", flush=True)
         for k in different:
             print(f"  {k}\n    Python: {str(python.get(k))[:1500]}\n    Rust:   {str(rust.get(k))[:1500]}")
         bad += bool(different)
-    sys.exit(bad)
+    print("FAIL" if bad else "PASS")
+    sys.exit(bad > 0)
 
 
 main()

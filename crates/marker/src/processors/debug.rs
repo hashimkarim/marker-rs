@@ -155,7 +155,7 @@ fn id_json(id: &BlockId) -> Value {
 }
 
 fn polygon_json(polygon: &crate::schema::Polygon) -> Value {
-    json!({"polygon": polygon.0, "bbox": polygon.bbox()})
+    json!({"polygon": polygon.to_json(), "bbox": polygon.bbox_json()})
 }
 
 /// What every block has.

@@ -14,7 +14,12 @@ CASES = 20000
 rng = random.Random(7)
 
 
+count = 0
+
+
 def emit(name, args, function):
+    global count
+    count += 1
     try:
         out = function(*args)
     except Exception:
@@ -358,3 +363,4 @@ if __name__ == "__main__":
         print(*GROUPS)
     else:
         GROUPS[sys.argv[1]]()
+        print(f"cases: {count}", file=sys.stderr)

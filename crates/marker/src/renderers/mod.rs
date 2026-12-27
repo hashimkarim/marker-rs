@@ -144,7 +144,7 @@ pub fn metadata(document: &mut Document) -> Value {
     let toc = document.table_of_contents.as_ref().map(|items| {
         let item = |t: &crate::schema::TocItem| {
             json!({
-                "title": t.title, "heading_level": t.heading_level, "page_id": t.page, "polygon": t.polygon.0,
+                "title": t.title, "heading_level": t.heading_level, "page_id": t.page, "polygon": t.polygon.to_json(),
             })
         };
         items.iter().map(item).collect::<Vec<_>>()

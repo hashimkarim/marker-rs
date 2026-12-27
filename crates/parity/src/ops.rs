@@ -34,16 +34,22 @@ impl Array {
     }
 }
 
-/// Largest difference; NaNs in the same place are equal.
+/// Largest difference; 0 only if all bits are the same. NaNs in the same place
+/// are equal, but 0.0 and -0.0 are not.
 fn diff<T: Copy + Into<f64>>(a: &[T], b: &[T]) -> f64 {
     if a.len() != b.len() {
         return f64::INFINITY;
     }
-    a.iter()
-        .zip(b)
-        .map(|(&a, &b)| (a.into(), b.into()))
-        .map(|(a, b): (f64, f64)| if a == b || (a.is_nan() && b.is_nan()) { 0.0 } else { (a - b).abs() })
-        .fold(0.0, |m, d| if d.is_nan() { f64::INFINITY } else { m.max(d) })
+    let mut worst = 0.0f64;
+    for (&a, &b) in a.iter().zip(b) {
+        let (a, b): (f64, f64) = (a.into(), b.into());
+        if a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan()) {
+            continue;
+        }
+        let d = (a - b).abs();
+        worst = worst.max(if d.is_nan() { f64::INFINITY } else { d.max(f64::MIN_POSITIVE) });
+    }
+    worst
 }
 
 fn run(op: &str, args: &Value, a: &[Array]) -> f64 {
@@ -176,11 +182,12 @@ pub fn replay() -> Result<(), Error> {
             entry.2 = entry.2.max(d);
         }
     }
-    let mut failed = report.is_empty();
+    let (mut failed, mut total) = (report.is_empty(), 0);
     for (op, (cases, bad, worst)) in report {
+        total += cases;
         println!("{op}: {}/{cases} equal, worst {worst}", cases - bad);
         failed |= bad > 0;
     }
-    println!("{}", if failed { "FAIL" } else { "PASS" });
+    println!("{} {total}", if failed { "FAIL" } else { "PASS" });
     if failed { Err("operations differ".into()) } else { Ok(()) }
 }

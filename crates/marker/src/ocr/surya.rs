@@ -24,7 +24,7 @@ pub fn layout(manager: &Manager, images: &[Arc<Rgb>]) -> Result<Vec<LayoutResult
             .boxes
             .into_iter()
             .map(|b| LayoutBox {
-                polygon: Polygon(b.polygon),
+                polygon: Polygon::new(b.polygon),
                 label: b.label,
                 count: b.count,
                 confidence: b.confidence,
@@ -47,7 +47,7 @@ pub fn read(
             .boxes
             .iter()
             .map(|b| surya::LayoutBox {
-                polygon: b.polygon.0,
+                polygon: b.polygon.corners,
                 label: b.label.clone(),
                 count: b.count,
                 confidence: b.confidence,
@@ -62,7 +62,7 @@ pub fn read(
             .blocks
             .into_iter()
             .map(|b| BlockResult {
-                polygon: Polygon(b.polygon),
+                polygon: Polygon::new(b.polygon),
                 label: b.label,
                 html: b.html,
                 skipped: b.skipped,

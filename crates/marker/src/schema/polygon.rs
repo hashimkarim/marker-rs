@@ -1,10 +1,75 @@
+use serde_json::{Value, json};
+
 /// Four corners, clockwise from the top left.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Polygon(pub [[f64; 2]; 4]);
+#[derive(Clone, Copy, Debug)]
+pub struct Polygon {
+    pub corners: [[f64; 2]; 4],
+    /// Which coordinates are the integer 0 in Python and not 0.0, one bit for
+    /// each. They come from `fit_to` and are written as `0` in JSON.
+    integers: u8,
+}
+
+impl PartialEq for Polygon {
+    fn eq(&self, other: &Self) -> bool {
+        self.corners == other.corners
+    }
+}
+
+/// A coordinate, and whether it is an integer in Python.
+type Coordinate = (f64, bool);
+
+/// Python's `min` and `max`: the first of equal values stays, which matters for
+/// 0, 0.0 and -0.0.
+fn min(a: Coordinate, b: Coordinate) -> Coordinate {
+    if b.0 < a.0 { b } else { a }
+}
+
+fn max(a: Coordinate, b: Coordinate) -> Coordinate {
+    if b.0 > a.0 { b } else { a }
+}
+
+fn number((value, integer): Coordinate) -> Value {
+    if integer { json!(value as i64) } else { json!(value) }
+}
 
 impl Polygon {
+    pub fn new(corners: [[f64; 2]; 4]) -> Self {
+        Polygon { corners, integers: 0 }
+    }
+
     pub fn from_bbox([x0, y0, x1, y1]: [f64; 4]) -> Self {
-        Polygon([[x0, y0], [x1, y0], [x1, y1], [x0, y1]])
+        Self::new([[x0, y0], [x1, y0], [x1, y1], [x0, y1]])
+    }
+
+    fn at(&self, corner: usize, axis: usize) -> Coordinate {
+        (self.corners[corner][axis], self.integers >> (corner * 2 + axis) & 1 == 1)
+    }
+
+    fn from_coordinates(at: impl Fn(usize, usize) -> Coordinate) -> Self {
+        let mut out = Self::new([[0.0; 2]; 4]);
+        for (i, axis) in (0..4).flat_map(|i| [(i, 0), (i, 1)]) {
+            let (value, integer) = at(i, axis);
+            out.corners[i][axis] = value;
+            out.integers |= u8::from(integer) << (i * 2 + axis);
+        }
+        out
+    }
+
+    fn outline(&self) -> [Coordinate; 4] {
+        let fold = |axis: usize, f: fn(Coordinate, Coordinate) -> Coordinate| {
+            (1..4).fold(self.at(0, axis), |a, i| f(a, self.at(i, axis)))
+        };
+        [fold(0, min), fold(1, min), fold(0, max), fold(1, max)]
+    }
+
+    /// The corners as Python writes them.
+    pub fn to_json(&self) -> Value {
+        (0..4).map(|i| json!([number(self.at(i, 0)), number(self.at(i, 1))])).collect()
+    }
+
+    /// The bounding box as Python writes it.
+    pub fn bbox_json(&self) -> Value {
+        self.outline().map(number).to_vec().into()
     }
 
     /// `from_bbox(..., ensure_nonzero_area=True)`.
@@ -13,9 +78,7 @@ impl Polygon {
     }
 
     pub fn bbox(&self) -> [f64; 4] {
-        let p = &self.0;
-        let fold = |i: usize, f: fn(f64, f64) -> f64| p[1..].iter().fold(p[0][i], |a, c| f(a, c[i]));
-        [fold(0, f64::min), fold(1, f64::min), fold(0, f64::max), fold(1, f64::max)]
+        self.outline().map(|c| c.0)
     }
 
     pub fn width(&self) -> f64 {
@@ -44,8 +107,8 @@ impl Polygon {
     /// Grows by a fraction of the size on every side.
     pub fn expand(&self, x: f64, y: f64) -> Self {
         let (x, y) = (x * self.width(), y * self.height());
-        let p = &self.0;
-        Polygon([
+        let p = &self.corners;
+        Self::new([
             [p[0][0] - x, p[0][1] - y],
             [p[1][0] + x, p[1][1] - y],
             [p[2][0] + x, p[2][1] + y],
@@ -55,12 +118,13 @@ impl Polygon {
 
     pub fn rescale(&self, old: [f64; 2], new: [f64; 2]) -> Self {
         let (x, y) = (new[0] / old[0], new[1] / old[1]);
-        Polygon(self.0.map(|c| [c[0] * x, c[1] * y]))
+        Self::new(self.corners.map(|c| [c[0] * x, c[1] * y]))
     }
 
     /// Clamps to `0, 0, width, height`.
     pub fn fit_to(&self, [w, h]: [f64; 2]) -> Self {
-        Polygon(self.0.map(|c| [c[0].min(w).max(0.0), c[1].min(h).max(0.0)]))
+        let limits = [(w, false), (h, false)];
+        Self::from_coordinates(|i, axis| max(min(self.at(i, axis), limits[axis]), (0.0, true)))
     }
 
     pub fn minimum_gap(&self, other: &Self) -> f64 {
@@ -125,14 +189,16 @@ impl Polygon {
         if area == 0.0 { 0.0 } else { self.intersection_area(other) / area }
     }
 
-    /// The outline of this polygon and the others.
+    /// The outline of this polygon and the others. Pydantic checks it in Python
+    /// and turns the integers into floats.
     pub fn merge<'a>(&self, others: impl IntoIterator<Item = &'a Polygon>) -> Self {
-        let mut out = *self;
+        let mut out = Self::new(self.corners);
         for other in others {
-            for (i, (a, b)) in out.0.iter_mut().zip(&other.0).enumerate() {
-                a[0] = if matches!(i, 1 | 2) { a[0].max(b[0]) } else { a[0].min(b[0]) };
-                a[1] = if i >= 2 { a[1].max(b[1]) } else { a[1].min(b[1]) };
-            }
+            let ours = out;
+            out = Self::from_coordinates(|i, axis| {
+                let pick = if [matches!(i, 1 | 2), i >= 2][axis] { max } else { min };
+                (pick(ours.at(i, axis), other.at(i, axis)).0, false)
+            });
         }
         out
     }

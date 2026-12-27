@@ -120,20 +120,20 @@ fn provider(path: &Path) -> Result<Value, Error> {
         let span = |b: &marker::schema::Block| {
             let s = b.span.as_ref().unwrap();
             json!({
-                "polygon": b.polygon.0, "text": s.text, "font": s.font, "weight": s.font_weight, "size": s.font_size,
+                "polygon": b.polygon.to_json(), "text": s.text, "font": s.font, "weight": s.font_weight, "size": s.font_size,
                 "from": s.minimum_position, "to": s.maximum_position, "formats": formats(s), "url": s.url,
                 "sup": s.has_superscript, "sub": s.has_subscript,
             })
         };
         let char = |b: &marker::schema::Block| {
             let (c, at) = b.char.unwrap();
-            json!([c, at, b.polygon.0])
+            json!([c, at, b.polygon.to_json()])
         };
         json!({
-            "bbox": p.page_bbox(id).0,
-            "ocr_bbox": strict.page_bbox(id).0,
+            "bbox": p.page_bbox(id).corners,
+            "ocr_bbox": strict.page_bbox(id).corners,
             "lines": lines.iter().map(|l| json!({
-                "polygon": l.line.polygon.0, "spans": l.spans.iter().map(span).collect::<Vec<_>>(),
+                "polygon": l.line.polygon.to_json(), "spans": l.spans.iter().map(span).collect::<Vec<_>>(),
             })).collect::<Vec<_>>(),
             "chars": lines.iter().map(|l| l.chars.iter()
                 .map(|s| s.iter().map(char).collect::<Vec<_>>()).collect::<Vec<_>>()).collect::<Vec<_>>(),
@@ -149,7 +149,7 @@ fn images(path: &Path) -> Result<Value, Error> {
     let p = marker::providers::open(path, &marker::config::Config::new())?;
     let (low, high) = (p.images(&[0], 96.0)?, p.images(&[0], 192.0)?);
     Ok(json!({
-        "bbox": p.page_bbox(0).0,
+        "bbox": p.page_bbox(0).corners,
         "frames": marker::providers::frame_count(path)?,
         "images": [image_sum(&low[0]), image_sum(&high[0])],
     }))
@@ -193,7 +193,7 @@ fn crc32(bytes: impl IntoIterator<Item = u8>) -> u32 {
 
 /// What a block is after a step, without the fields that no step has set.
 fn block_state(block: &marker::schema::Block) -> Value {
-    let mut out = json!({"polygon": block.polygon.0, "source": block.source.name()});
+    let mut out = json!({"polygon": block.polygon.to_json(), "source": block.source.name()});
     let mut set = |name: &str, on: bool, value: Value| {
         if on {
             out[name] = value;

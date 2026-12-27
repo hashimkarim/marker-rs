@@ -145,6 +145,7 @@ fn reconstruct_spans<'a>(original: Span, links: impl Iterator<Item = &'a Link> +
                 superscript: original.superscript,
                 subscript: original.subscript,
                 chars: vec![char],
+                from_links: true,
             }),
         }
     }

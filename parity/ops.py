@@ -183,13 +183,16 @@ def main():
     if sys.argv[1] == "--list":
         print(*GROUPS)
         return
-    out = sys.stdout.buffer
+    out, count = sys.stdout.buffer, 0
     for op, args, *arrays in GROUPS[sys.argv[1]]():
         arrays = [np.ascontiguousarray(a) for a in arrays]
         head = json.dumps({"op": op, "args": args, "arrays": [[a.dtype.str, a.shape] for a in arrays]}).encode()
         out.write(struct.pack("<I", len(head)) + head)
         for a in arrays:
             out.write(a.tobytes())
+        count += 1
+    out.flush()
+    print(f"cases: {count}", file=sys.stderr)
 
 
 if __name__ == "__main__":

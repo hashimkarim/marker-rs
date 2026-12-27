@@ -18,10 +18,11 @@ import time
 from pathlib import Path
 
 DATA = Path(os.environ["MARKER_RS_DATA"])
-SIDES = {"Python": DATA / "envs/marker/bin", "Rust": DATA / "target/release"}
+PROGRAMS = Path(os.environ.get("PARITY_PROGRAMS", DATA / "target/release"))
+SIDES = {"Python": DATA / "envs/marker/bin", "Rust": PROGRAMS}
 if "--figures" in sys.argv:
     sys.argv.remove("--figures")
-    SIDES = {"off": DATA / "target/release", "on": DATA / "target/release"}
+    SIDES = {"off": PROGRAMS, "on": PROGRAMS}
 
 
 def pss(root: int) -> int:

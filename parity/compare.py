@@ -1,13 +1,13 @@
 """Compare two trees of JSON stage dumps.
 
-  python parity/compare.py <reference-dir> <port-dir> [--tol 0]
+  python parity/compare.py --corpus <folder> <reference-dir> <port-dir>
 
-Text and structure must be identical. Floats must differ by at most --tol
-(absolute; default 0, bit-exact).
+Everything must be the same: the files, one for each file of the corpus, the
+order of the keys, the kind of each number (0 is not 0.0) and its bits (0.0 is
+not -0.0).
 """
 import argparse
 import json
-import math
 import os
 import sys
 from concurrent.futures import ProcessPoolExecutor
@@ -15,26 +15,19 @@ from pathlib import Path
 
 
 class Diff:
-    def __init__(self, tol):
-        self.tol, self.values, self.max_delta, self.found = tol, 0, 0.0, []
+    def __init__(self):
+        self.values, self.found = 0, []
 
     def walk(self, a, b, path):
-        number = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool)
-        if number(a) and number(b):
-            self.values += 1
-            if a != b:
-                delta = abs(a - b)
-                if math.isnan(delta) or delta > self.tol:
-                    self.found.append((path, a, b))
-                else:
-                    self.max_delta = max(self.max_delta, delta)
-        elif type(a) is not type(b):
+        if type(a) is not type(b):
             self.found.append((path, a, b))
         elif isinstance(a, dict):
-            if a.keys() != b.keys():
-                self.found.append((path + ".keys", sorted(a), sorted(b)))
-            for k in a.keys() & b.keys():
-                self.walk(a[k], b[k], f"{path}.{k}")
+            if list(a) != list(b):
+                kind = ".keys" if a.keys() != b.keys() else ".order of keys"
+                self.found.append((path + kind, list(a), list(b)))
+            for k in a:
+                if k in b:
+                    self.walk(a[k], b[k], f"{path}.{k}")
         elif isinstance(a, list):
             if len(a) != len(b):
                 self.found.append((path + ".len", len(a), len(b)))
@@ -42,60 +35,77 @@ class Diff:
                 self.walk(x, y, f"{path}[{i}]")
         else:
             self.values += 1
-            if a != b:
+            if repr(a) != repr(b):  # for floats: the same bits, or both nan
                 self.found.append((path, a, b))
 
 
 def compare(job):
-    reference, port, tol, show = job
-    if not port.exists():
-        return ["MISSING"], 0, 0.0, 1
-    diff = Diff(tol)
-    diff.walk(json.loads(reference.read_text()), json.loads(port.read_text()), "")
+    reference, port, show = job
+    ours, theirs = json.loads(reference.read_text()), json.loads(port.read_text())
+    diff = Diff()
+    diff.walk(ours, theirs, "")
     lines = [f"DIFF: {len(diff.found)}"] if diff.found else []
     for path, a, b in diff.found[:show]:
         lines.append(f"   {path}\n     python {str(a)[:200]!r}\n     rust   {str(b)[:200]!r}")
-    return lines, diff.values, diff.max_delta, bool(diff.found)
+    return lines, diff.values, isinstance(ours, dict) and list(ours) == ["error"]
+
+
+def results(folder):
+    return {str(p.relative_to(folder)) for p in folder.rglob("*") if p.is_file()}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path)
     parser.add_argument("port", type=Path)
-    parser.add_argument("--tol", type=float, default=0.0)
+    parser.add_argument("--corpus", type=Path, required=True, help="the files that both sides were given")
     parser.add_argument("--show", type=int, default=3)
-    parser.add_argument("--differing", type=Path, help="write the names of the files that differ here")
+    parser.add_argument("--differing", type=Path, help="write the names of the files that differ here, if nothing else is wrong")
     parser.add_argument("--known", type=Path, help="files that must differ, each with its reason: `name: reason`")
     args = parser.parse_args()
     known = {}
     if args.known:
         known = dict(line.split(": ", 1) for line in args.known.read_text().splitlines() if ": " in line)
-    files = sorted(p.relative_to(args.reference) for p in args.reference.rglob("*.json"))
-    same = values = known_seen = 0
-    worst = 0.0
+    wanted = {str(p.relative_to(args.corpus)).removesuffix(".pdf") + ".json" for p in args.corpus.rglob("*") if p.is_file()}
+    reference, port = results(args.reference), results(args.port)
+    failed = not wanted
+    for names, what in (
+        (wanted - reference, "no result of Python"),
+        (reference - wanted, "a result of Python for a file that is not in the corpus"),
+        (wanted - port, "no result of the port"),
+        (port - wanted, "an extra file of the port"),
+        (known.keys() - wanted, "listed as known, but not in the corpus"),
+    ):
+        for name in sorted(names)[:10]:
+            print(f"{name}: {what}")
+        if names:
+            print(f"{len(names)} in all: {what}")
+            failed = True
+    files = sorted(wanted & reference & port)
+    same = values = errors = 0
     differing = []
-    jobs = [(args.reference / rel, args.port / rel, args.tol, args.show) for rel in files]
-    with ProcessPoolExecutor(int(os.environ.get("PARITY_JOBS", "4"))) as pool:
-        for rel, (lines, count, delta, bad) in zip(files, pool.map(compare, jobs)):
+    jobs = [(args.reference / rel, args.port / rel, args.show) for rel in files]
+    with ProcessPoolExecutor(int(os.environ.get("COMPARE_JOBS", "4"))) as pool:
+        for rel, (lines, count, error) in zip(files, pool.map(compare, jobs, chunksize=4)):
             values += count
-            worst = max(worst, delta)
-            if str(rel) in known:
-                known_seen += bad
-                if not bad:
+            if rel in known:
+                if not lines:
                     print(f"{rel}: equal, but listed as known to differ")
+                    failed = True
                 continue
-            same += not bad
-            if bad:
-                differing.append(f"{rel}\n")
             if lines:
+                differing.append(f"{rel}\n")
                 print(rel, *lines, sep="\n")
-    files = [f for f in files if str(f) not in known]
+            else:
+                same += 1
+                errors += error
     if known:
-        print(f"{known_seen}/{len(known)} files differ for the reasons in {args.known}")
-    print(f"{same}/{len(files)} files equal, {values} values, tolerance {args.tol}, largest accepted delta {worst}")
-    if args.differing:
+        print(f"{len(known)} files are known to differ, for the reasons in {args.known}")
+    print(f"{same}/{len(wanted - known.keys())} files equal, {values} values"
+          + (f"; in {errors} of them both fail with the same message" if errors else ""))
+    if args.differing and not failed:
         args.differing.write_text("".join(differing))
-    return 0 if files and same == len(files) and known_seen == len(known) else 1
+    return 1 if failed or differing else 0
 
 
 if __name__ == "__main__":

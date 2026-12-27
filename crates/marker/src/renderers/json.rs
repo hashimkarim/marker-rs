@@ -66,7 +66,7 @@ impl BlockJson {
             "id": self.id.to_string(),
             "block_type": self.id.kind.name(),
             "html": self.html,
-            "polygon": self.polygon.0,
+            "polygon": self.polygon.corners,
             "bbox": self.polygon.bbox(),
             "children": self.children.as_ref().map(|c| c.iter().map(Self::to_json).collect::<Vec<_>>()),
             "section_hierarchy": hierarchy_json(&self.section_hierarchy),
@@ -169,14 +169,14 @@ impl Renderer {
                     "block_type": block.id.kind.name(),
                     "html": block.whole_html(&self.settings.image_blocks),
                     "page": number,
-                    "polygon": block.polygon.0,
+                    "polygon": block.polygon.corners,
                     "bbox": block.polygon.bbox(),
                     "section_hierarchy": hierarchy_json(&block.section_hierarchy),
                     "images": block.all_images(),
                 }));
             }
         }
-        let outline = |polygon: &Polygon| json!({"bbox": polygon.bbox(), "polygon": polygon.0});
+        let outline = |polygon: &Polygon| json!({"bbox": polygon.bbox_json(), "polygon": polygon.to_json()});
         let pages = document.pages.iter().map(|p| (p.number().to_string(), outline(&p.block.polygon)));
         Ok(json!({"blocks": blocks, "page_info": pages.collect::<Map<_, _>>()}))
     }
@@ -185,21 +185,21 @@ impl Renderer {
         use BlockType::*;
         let outline = |block: &Block, id: BlockId| {
             let mut out = json!({"id": id.to_string(), "block_type": id.kind.name()});
-            out["polygon"] = json!(block.polygon.0);
+            out["polygon"] = json!(block.polygon.corners);
             out["bbox"] = json!(block.polygon.bbox());
             out
         };
         let entry = |block: &Block, html: Option<&str>, children: Option<Vec<Value>>| {
             json!({
                 "id": block.id.to_string(), "block_type": block.kind().name(), "html": html,
-                "polygon": block.polygon.0, "bbox": block.polygon.bbox(), "children": children,
+                "polygon": block.polygon.corners, "bbox": block.polygon.bbox(), "children": children,
             })
         };
         let char = |id: &BlockId| {
             let block = document.block(*id);
             json!({
                 "id": id.to_string(), "block_type": id.kind.name(), "text": block.char.map(|c| c.0),
-                "polygon": block.polygon.0, "bbox": block.polygon.bbox(),
+                "polygon": block.polygon.corners, "bbox": block.polygon.bbox(),
             })
         };
         let page = |page: &crate::schema::Page| {

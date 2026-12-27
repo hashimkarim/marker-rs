@@ -114,6 +114,8 @@ pub struct Span {
     pub superscript: bool,
     pub subscript: bool,
     pub chars: Vec<Char>,
+    /// Made from a span with links. Python writes its keys in another order.
+    pub from_links: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -168,20 +170,8 @@ impl Page {
     /// The dictionary Python's `dictionary_output` returns for this page.
     pub fn to_json(&self, keep_chars: bool) -> Value {
         let span_json = |s: &Span| {
-            let mut v = json!({
-                "bbox": s.bbox.0,
-                "text": s.text,
-                "font": s.font.to_json(),
-                "rotation": s.rotation,
-                "char_start_idx": s.char_start_idx,
-                "char_end_idx": s.char_end_idx,
-                "url": s.url,
-                "superscript": s.superscript,
-                "subscript": s.subscript,
-            });
-            if keep_chars {
-                v["chars"] = s
-                    .chars
+            let chars = || {
+                s.chars
                     .iter()
                     .map(|c| {
                         json!({
@@ -192,7 +182,24 @@ impl Page {
                             "char_idx": c.char_idx,
                         })
                     })
-                    .collect();
+                    .collect::<Value>()
+            };
+            let mut v = json!({"bbox": s.bbox.0, "text": s.text});
+            if s.from_links {
+                v["rotation"] = json!(s.rotation);
+            }
+            v["font"] = s.font.to_json();
+            v["rotation"] = json!(s.rotation);
+            v["char_start_idx"] = json!(s.char_start_idx);
+            v["char_end_idx"] = json!(s.char_end_idx);
+            if s.from_links && keep_chars {
+                v["chars"] = chars();
+            }
+            v["url"] = json!(s.url);
+            v["superscript"] = json!(s.superscript);
+            v["subscript"] = json!(s.subscript);
+            if !s.from_links && keep_chars {
+                v["chars"] = chars();
             }
             v
         };

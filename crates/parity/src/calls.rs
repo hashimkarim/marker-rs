@@ -63,12 +63,9 @@ fn call(name: &str, args: &[Value]) -> Option<Value> {
                 Err(e) => json!({"error": e.to_string()}),
                 Ok(Parsed::Print(_)) => "exit".into(),
                 Ok(Parsed::Run { argument, values }) => {
-                    let mut out = json!({
-                        "argument": argument,
-                        "config": config::config(&values).ok()?,
-                        "service": config::llm_service(&values),
-                        "values": values,
-                    });
+                    let (config, service) = (config::config(&values).ok()?, config::llm_service(&values));
+                    let mut out =
+                        json!({"argument": argument, "values": values, "config": config, "service": service});
                     // What the port adds is a value, off, and no part of the settings.
                     for name in ADDED {
                         assert_eq!(out["values"].as_object_mut()?.shift_remove(name), Some(false.into()));
@@ -95,7 +92,8 @@ pub fn run() -> bool {
         let name = case["fn"].as_str().unwrap();
         let args = case["args"].as_array().unwrap();
         let ours = std::panic::catch_unwind(|| call(name, args)).unwrap_or(Some("panicked".into()));
-        let equal = ours.unwrap_or(Value::Null) == case["out"];
+        // As text: `Value` takes 0.0 and -0.0 for equal and ignores the order of keys.
+        let equal = ours.unwrap_or(Value::Null).to_string() == case["out"].to_string();
         let count = counts.entry(name.into()).or_default();
         count.0 += equal as usize;
         count.1 += 1;
@@ -107,5 +105,7 @@ pub fn run() -> bool {
     for (name, (equal, total)) in &counts {
         println!("{name}: {equal}/{total} equal");
     }
-    !counts.is_empty() && counts.values().all(|(equal, total)| equal == total)
+    let passed = !counts.is_empty() && counts.values().all(|(equal, total)| equal == total);
+    println!("{} {}", if passed { "PASS" } else { "FAIL" }, counts.values().map(|(_, total)| total).sum::<usize>());
+    passed
 }

@@ -2,11 +2,9 @@
 # parity/commands.sh [case ...]: run Marker's commands and the port's with the
 # same arguments, and compare the files they write, their standard output,
 # their usage errors and their exit codes.
-set -uo pipefail
-source "$(dirname "$0")/../env.sh"
-D=$MARKER_RS_DATA work=$D/tmp/commands
+source "$(dirname "$0")/common.sh"
+work=$D/tmp/commands
 export HOME=$D/home OUTPUT_DIR=out TORCH_DEVICE=cpu
-export INDRA_OCR_MODEL_DIR=$(echo "$D"/hf/hub/models--datalab-to--indra-ocr/snapshots/*)
 rm -rf "$work"; mkdir -p "$work"/in/{sub/deeper,.hidden}
 files=("$D"/bench/sub10/*.pdf)
 cp "${files[@]:0:4}" "$work/in"; cp "${files[@]:4:2}" "$work/in/sub"; cp "${files[6]}" "$work/in/sub/deeper"; cp "${files[7]}" "$work/in/.hidden"
@@ -55,11 +53,11 @@ run() { # side name bin
 [[ $# -gt 0 ]] || set -- $(printf '%s\n' "${!cases[@]}" | sort)
 status=0
 for name in "$@"; do
-  run py "$name" "$D/envs/marker/bin" & run rs "$name" "$D/target/release" & wait
-  if diff -r "$work/py/$name" "$work/rs/$name" > "$work/$name.diff"; then
+  run py "$name" "$D/envs/marker/bin" & run rs "$name" "$PROGRAMS" & wait
+  if [[ -s $work/py/$name/exit-codes.txt ]] && diff -r "$work/py/$name" "$work/rs/$name" > "$work/$name.diff"; then
     echo "$name: equal, $(find "$work/rs/$name" -type f | wc -l) files"
   else
     echo "$name: DIFFERENT"; head -c 1500 "$work/$name.diff"; status=1
   fi
 done
-exit $status
+verdict $status

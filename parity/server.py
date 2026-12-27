@@ -104,9 +104,11 @@ def ask(base, case):
         method, path, kwargs = "POST", "/page", {"json": {"id": did, **kwargs}}
     answer = requests.request(method, base + path, timeout=600, **kwargs)
     kind = answer.headers.get("Content-Type")
-    if kind != "application/json":
+    if not kind or not kind.startswith("application/json"):
         return answer.status_code, kind, answer.text
     value = answer.json()
+    # How the JSON is written: without spaces, characters as they are.
+    kind += " compact" if json.dumps(value, ensure_ascii=False, separators=(",", ":")) == answer.text else " in another style"
     if isinstance(value, dict):
         for key in value.get("timings", {}):  # these cannot be equal
             assert value["timings"][key] >= 0
@@ -129,7 +131,8 @@ equal = 0
 for case, a, b in zip(cases, theirs, ours):
     if case in reworded and a[0] == b[0]:
         a[2]["detail"][0]["ctx"] = b[2]["detail"][0]["ctx"]
-    if a == b:
+    # As text: 0, 0.0 and -0.0 are not the same, nor is another order of keys.
+    if json.dumps(a) == json.dumps(b):
         equal += 1
         continue
     print(str(case)[:300])
@@ -145,4 +148,4 @@ for case, a, b in zip(cases, theirs, ours):
     else:
         print(f"  python {str(a)[:700]}\n  rust   {str(b)[:700]}")
 print(f"{equal}/{len(cases)} answers equal")
-sys.exit(equal != len(cases))
+sys.exit(not cases or equal != len(cases))

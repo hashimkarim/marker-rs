@@ -1,19 +1,16 @@
 #!/usr/bin/env bash
-# parity/images.sh: decode and enlarge image files of every format, compare
-# the pixels with Python's.
-set -uo pipefail
-source "$(dirname "$0")/../env.sh"
-D=$MARKER_RS_DATA here=$(dirname "$0") py=$MARKER_RS_DATA/envs/marker/bin/python
+# parity/images.sh [images] [odd-images] [avif]: decode and enlarge image files
+# of every format, compare the pixels with Python's.
+source "$(dirname "$0")/common.sh"
 export HOME=$D/home
-one() { # corpus-name script
-  [[ -d $D/bench/$1 ]] || "$py" -W ignore "$here/$2" "$D/bench/sub10" "$D/bench/$1"
-  [[ ${REF:-0} == 0 && -d $D/stages/ref/images/$1 ]] || nice "$py" -W ignore "$here/reference.py" images "$D/bench/$1" "$D/stages/ref/images/$1"
-  rm -rf "$D/stages/rs/images/$1"
-  nice "$D/target/release/parity" images "$D/bench/$1" "$D/stages/rs/images/$1"
-  echo "== $1"
-  python3 "$here/compare.py" "$D/stages/ref/images/$1" "$D/stages/rs/images/$1" "${@:3}"
-}
-one images make_images.py
-one odd-images make_odd_images.py --known "$here/odd-images.known"
-[[ -d $D/bench/avif ]] || "$here/get_avif.sh" "$D/bench/avif"
-one avif make_avif.py --known "$here/avif.known"
+declare -A made_by=([images]=make_images.py [odd-images]=make_odd_images.py [avif]=make_avif.py)
+status=0
+[[ $# -gt 0 ]] || set -- images odd-images avif
+for name in "$@"; do
+  [[ $name != avif || -d $D/bench/avif ]] || "$here/get_avif.sh" "$D/bench/avif"
+  [[ -d $D/bench/$name ]] || "$PY" -W ignore "$here/${made_by[$name]}" "$D/bench/sub10" "$D/bench/$name"
+  known=(); [[ ! -f $here/$name.known ]] || known=(--known "$here/$name.known")
+  echo "== $name"
+  check images "$D/bench/$name" "$STAGES/ref/images/$name" "$STAGES/rs/images/$name" "${known[@]}" || status=1
+done
+verdict $status

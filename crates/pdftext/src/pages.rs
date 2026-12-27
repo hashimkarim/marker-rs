@@ -149,6 +149,7 @@ fn get_spans(chars: &PageChars, height_threshold: f64, distance_threshold: f64, 
             } else {
                 Vec::new()
             },
+            from_links: false,
         })
         .collect()
 }

@@ -12,12 +12,14 @@ import base64
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 DATA = Path(os.environ["MARKER_RS_DATA"])
+PROGRAMS = Path(os.environ.get("PARITY_PROGRAMS", DATA / "target/release"))
 
 
 def shared(a, b):
@@ -37,6 +39,7 @@ def covered(boxes, by):
 def convert(args, file):
     out = Path(os.environ["TMPDIR"], "figures", args.mode, file.stem)
     command = [args.program, file, "--mode", args.mode, "--output_format", "json", "--output_dir", out, "--extract_figures"]
+    shutil.rmtree(out, ignore_errors=True)
     ran = subprocess.run(command, capture_output=True, text=True)
     if ran.returncode:
         sys.exit(f"{file}: {ran.stderr[-500:]}")
@@ -60,7 +63,7 @@ def main():
     parser.add_argument("folder", type=Path)
     parser.add_argument("--mode", default="fast", choices=["fast", "no_ocr"])
     parser.add_argument("--draw", type=Path)
-    parser.add_argument("--program", default=DATA / "target/release/marker_single")
+    parser.add_argument("--program", default=PROGRAMS / "marker_single")
     args = parser.parse_args()
     truth = json.loads(args.truth.read_text())
     # Pages without a figure show what is taken for one.
