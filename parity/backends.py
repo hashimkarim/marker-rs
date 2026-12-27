@@ -69,7 +69,9 @@ def prepare() -> dict[str, str]:
         (programs / name).write_text(f'#!/bin/sh\nexec -a {name} {python} -c "import sys; sys.executable = \'{python}\'; '
                                      f'sys.path.insert(0, \'{HERE}/stand_ins\'); import program; program.main(\'{name}\', sys.argv[1:])" "$@"\n')
         (programs / name).chmod(0o755)
-    (programs / "python3").symlink_to(python)
+    # A link would lose the environment's packages.
+    (programs / "python3").write_text(f'#!/bin/sh\nexec {python} "$@"\n')
+    (programs / "python3").chmod(0o755)
     module = WORK / "modules/mlx_vlm"
     module.mkdir(parents=True)
     (module / "__init__.py").touch()

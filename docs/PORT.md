@@ -74,8 +74,121 @@ on this machine:
 | --- | --- | --- |
 | `no_ocr` | 39.0 | 39.0 |
 | `fast` | 65.7 | 65.7 |
+| `balanced`, first run | 78.3 | 78.3 |
+| `balanced`, second run | 78.4 | 78.4 |
 
-Every suite has the same number of passed tests in both.
+In `no_ocr` and `fast` every suite has the same number of passed tests in both.
+`balanced` uses llama.cpp with the same model and sampling for both sides, and
+its answers change from run to run: of the 210 pages, 17 differ between the two
+runs of Python, 18 between the two runs of Rust, and 13 to 21 between a run of
+Python and one of Rust. The passed tests are the same in all four runs but for
+one suite (`old_scans_math`: Python 292 and 294, Rust 292 and 294).
+
+## Cost
+
+`parity/cost.py`: median of three runs that take turns, on a Ryzen 7 3700X (8
+cores, 16 threads). Python → Rust. Memory is the sum over all processes.
+
+All cores (`parity/cost.py 3 0-15 no_ocr fast -- <files>`):
+
+| Files | Mode | Wall time, s | CPU time, s | Peak memory, MB |
+| --- | --- | --- | --- | --- |
+| Census, 62 pages | `no_ocr` | 89.1 → 2.6 | 140 → 14 | 1930 → 1188 |
+| | `fast` | 38.7 → 8.8 | 156 → 57 | 2289 → 3181 |
+| NACA 1135, scan, 12 pages | `no_ocr` | 10.2 → 3.5 | 52 → 20 | 868 → 981 |
+| | `fast` | 11.0 → 3.6 | 55 → 20 | 899 → 1208 |
+| NIST ITL, 23 slides | `no_ocr` | 5.1 → 0.7 | 15 → 2.9 | 793 → 552 |
+| | `fast` | 7.2 → 0.9 | 31 → 5.0 | 855 → 684 |
+| NIST SP 800-37, 183 pages | `no_ocr` | 20.0 → 2.3 | 53 → 9.1 | 2720 → 1583 |
+| | `fast` | 39.0 → 6.7 | 189 → 45 | 1984 → 1617 |
+| ResNet, 12 pages | `no_ocr` | 5.9 → 0.6 | 14 → 1.6 | 899 → 407 |
+| | `fast` | 10.8 → 2.9 | 49 → 19 | 980 → 1258 |
+| 210 olmOCR pages, one file each | `no_ocr` | 32.2 → 13.6 | 351 → 78 | 5321 → 3518 |
+| | `fast` | 68.8 → 41.7 | 932 → 245 | 6446 → 4210 |
+
+Four threads, like a small laptop (`parity/cost.py 3 0-3 no_ocr fast -- <files>`):
+
+| Files | Mode | Wall time, s | CPU time, s | Peak memory, MB |
+| --- | --- | --- | --- | --- |
+| Census | `no_ocr` | 92.3 → 3.1 | 116 → 9.8 | 1928 → 1070 |
+| | `fast` | 45.4 → 11.2 | 129 → 38 | 2332 → 2563 |
+| NACA 1135 | `no_ocr` | 14.4 → 4.8 | 44 → 15 | 866 → 702 |
+| | `fast` | 15.0 → 4.7 | 47 → 16 | 853 → 866 |
+| NIST ITL | `no_ocr` | 5.7 → 0.9 | 9.9 → 2.1 | 793 → 388 |
+| | `fast` | 8.8 → 1.2 | 21 → 4.1 | 856 → 472 |
+| NIST SP 800-37 | `no_ocr` | 20.4 → 3.0 | 38 → 8.1 | 2720 → 1472 |
+| | `fast` | 50.3 → 8.5 | 150 → 30 | 1990 → 764 |
+| ResNet | `no_ocr` | 6.1 → 0.7 | 10 → 1.3 | 898 → 351 |
+| | `fast` | 14.2 → 3.8 | 41 → 12 | 988 → 915 |
+
+With many cores the port needs more memory than Python in some `fast` runs,
+because it works on one page per core at a time.
+
+Install size: Python's environment has 732 MB. The port has four programs of
+about 23 MB each, ONNX Runtime (35 MB) and PDFium (8 MB). Both download the
+same 110 MB of models. `balanced` time is the model's: 1050 s in Python and
+about 1000 s here for the 210 pages.
+
+## Additions
+
+These are not in Marker. They are off by default, and with them off the output
+is the same as Python's.
+
+### `--extract_figures`
+
+Keeps the figures of a PDF in `fast` and `no_ocr`, whose layout model does not
+know pictures. It also works from a config file (`"extract_figures": true`),
+but not through the HTTP server, whose fields are Marker's. The other modes
+find pictures themselves and ignore it, and so does `--disable_image_extraction`.
+
+It uses no model. The `figures` crate looks at the images and paths of a page,
+joins those that touch, and keeps what looks like a figure: images, curves and
+slanted lines, bars, boxes with connectors. A caption ("Figure 5: …") joins the
+panels of a figure and confirms drawings that do not look like one alone.
+Page-wide backgrounds, frames around text, rules, table borders, icons, and
+logos or headers that repeat are left out. On a scan the connected ink of the
+page image takes the place of the paths, and only figures with a caption are
+kept. The picture is cut from the page image at 192 dpi, as Marker cuts its own.
+
+- **Output.** Figures are Marker's `Figure` or `Picture` blocks, with its image
+  names, links and groups with captions, in every output format. A figure stands
+  next to its caption, or without one before the text below it in its column.
+- **Text in a figure.** Short labels in a figure leave the text flow, where they
+  would be noise, and become the description of the picture: the `alt` text in
+  Markdown and HTML, `<p role="img">` in JSON and chunks. A paragraph that lies
+  in a figure stays in the text. A chart that the layout took for a table becomes
+  a figure if it has a figure's caption; its numbers go to the description, too.
+- **Accuracy.** `parity/figures.py parity/figures/<set>.json <folder>` compares
+  the pictures with figures that were marked by looking at the pages. A figure
+  counts as found if the pictures within its outer box cover at least 90% of it.
+  Logos and cover art count neither way.
+
+  | Set | First run, before any change for it | Now, `fast` | Now, `no_ocr` |
+  | --- | --- | --- | --- |
+  | `documents`: the five documents, 44 figures | recall 35/44, precision 35/49 | 43/44, 43/44 | 40/44, 40/41 |
+  | `olmocr`: the 210 pages, 57 figures | 27/57, 27/43 (first version) | 50/57, 52/53 | |
+  | `reports`: 9 other papers and reports, 58 figures | **48/58, 48/50** | 56/58, 56/57 | 53/58, 53/55 |
+
+  The first run on `reports` is the fairest estimate for new documents: recall 83%
+  and precision 96%, or 46/48 and 46/47 without its one scan. The rules were
+  changed after each first run, so the last columns are too good for unseen files.
+  The marks of these sets were made before the port's pictures were looked at;
+  two boxes of logos in `olmocr` were corrected and one was added later.
+- **Known misses.** Drawings in scans without a caption, charts made only of
+  grid lines, one slide with a diagram of loose photos. Notes below a chart are
+  sometimes cut out with it.
+- **Score.** olmOCR-Bench with the option: `fast` 65.9 (65.7 without), `no_ocr`
+  39.1 (39.0 without). One table test is lost, because a forest plot becomes a
+  figure.
+- **Cost**, `parity/cost.py --figures`, median of five runs, without → with:
+  all cores, `fast`: Census 9.1 → 9.6 s, NACA scan 3.6 → 4.0 s, ITL slides 0.9 →
+  1.4 s, SP 800-37 6.6 → 6.9 s, ResNet 2.9 → 3.0 s, 210 olmOCR pages 41.8 → 42.4 s
+  (three runs). Four threads: 10.9 → 11.3, 4.7 → 4.9, 1.2 → 1.8, 8.5 → 8.9,
+  3.9 → 4.0 s. `no_ocr` takes 0 to 0.4 s more. Peak memory changes by at most
+  0.1 GB, about as much as between runs.
+- **For scans** a small layout model could find figures without captions.
+  PP-DocLayout-S has 4.8 MB of weights and PP-DocLayout-M 23 MB, both Apache-2.0,
+  and both have classes for images and charts. Neither was tried or added.
 
 ## Status
 
@@ -94,7 +207,7 @@ Every suite has the same number of passed tests in both.
 | Text helpers of the builders and processors: `fix_latex`, `clean_html`, garble score, script check, header similarity, heading levels (k-means) | done | `parity/calls.sh blocks`: 100000/100000 calls and 4000/4000 heading sets equal |
 | Schema, builders, the 19 processors without a language model, renderers: Markdown, HTML, JSON, chunks, OCR JSON, images, metadata; `no_ocr` | done | `parity/stage.sh no_ocr`: 5/5 documents and 210/210 pages equal after every processor and in every output, tolerance 0 |
 | The same in `fast` | done | `parity/stage.sh fast`: 5/5 documents and 210/210 pages equal, tolerance 0 |
-| Surya 0.24.1 client (`surya`): prompts, requests and retries, image scaling, decoder of the compact format, parsers, merged cells, blank blocks, server start and reuse (vLLM, llama-server, llama-cli, mlx) | done; servers other than llama-server need a test with stand-ins | `parity/calls.sh surya`: 200000/200000 random calls equal; `parity/ops.sh lanczos`: 1500/1500 images equal; the requests, by the stages below |
+| Surya 0.24.1 client (`surya`): prompts, requests and retries, image scaling, decoder of the compact format, parsers, merged cells, blank blocks, server start and reuse (vLLM, llama-server, llama-cli, mlx) | done | `parity/calls.sh surya`: 200000/200000 random calls equal; `parity/backends.py`: 22/22 cases equal in the programs' arguments, questions, output, exit codes and log, with stand-ins for docker, podman, llama-server, llama-cli and mlx-vlm `parity/ops.sh lanczos`: 1500/1500 images equal; the requests, by the stages below |
 | `vllm` | done with made-up answers | `parity/surya.sh vllm made-up`: 5/5 documents and 210/210 pages equal, tolerance 0; every question of the port was also asked by Python |
 | `balanced` | done with made-up answers | `parity/surya.sh balanced made-up`: 5/5 documents and 210/210 pages equal (one in a process of its own, as in `no_ocr`), tolerance 0; the same questions |
 | markdown2 2.5.6 with `tables` (`markdown`) | done | `parity/calls.sh markdown2`: 40000/40000 random texts equal |
@@ -108,9 +221,25 @@ Every suite has the same number of passed tests in both.
 | DOCX, PPTX, XLSX, HTML to the final outputs | done | `parity/files.sh <folder> no_ocr`: 292/292 DOCX, 210/210 PPTX, 45/45 XLSX, 720/720 HTML files equal in every output, tolerance 0. `fast`: 50/50 HTML files and 83/100 DOCX and PPTX files equal; the other 17 are blank, where Python crashes, see below |
 | Table and OCR converters | done | `parity/stage.sh table`, `parity/stage.sh ocr` (`fast`), `parity/surya.sh table_balanced made-up`, `parity/surya.sh ocr_balanced made-up`: 5/5 documents and 210/210 pages equal in each, tolerance 0 |
 | Command lines: Click's rules, messages and help pages, the options of all classes, `ConfigParser` | done | `parity/calls.sh command`: 4000/4000 random command lines and 12/12 help pages equal |
-| `marker` and `marker_single`: files, folders, chunks of a batch, skipping, workers, skill, output files | done | `parity/commands.sh`: all 17 cases equal: every output file byte by byte, standard output, usage errors, exit codes |
+| `marker` and `marker_single`: files, folders, chunks of a batch, skipping, workers, skill, output files | done | `parity/commands.sh`: all 21 cases equal: every output file byte by byte, standard output, usage errors, exit codes |
+| `OUTPUT_IMAGE_FORMAT` (JPEG, PNG, WebP, BMP, TIFF) and `OUTPUT_ENCODING` (UTF-8, UTF-16, UTF-32, Latin-1, ASCII, code pages) | done | `parity/ops.sh plain encodings webp`: BMP 300/300, TIFF 300/300, WebP 1000/1000, text 40/40 equal; `parity/commands.sh png webp tiff encoding` |
+| Accuracy and run-to-run variation of `balanced` with a real model | done | see Accuracy |
+| Cost | done | see Cost |
+| Independent review of the port against the Python source | open | |
 | `repr(float)` and pydantic's floats | done | `parity/calls.sh floats`: 199952/199952 equal |
 | `marker_server` and `marker_gui`: the HTTP interface and the web viewer | done | `parity/server.sh`: 80/80 answers equal |
+
+### Options without effect
+
+All 491 fields of Marker's classes were compared with the port's. These exist
+and are accepted, but do nothing, mostly because they do nothing in Python:
+
+- `disable_tqdm`: there are no progress bars to hide.
+- `ocr_error_batch_size`: Marker 2 loads no OCR error model.
+- `include_slide_number`: Python reads it after the slides are converted, so it
+  is always off.
+- `DEBUG_DATA_FOLDER`: Python never uses it.
+- `override_map`, `default_llm_service`: need Python classes.
 
 ### Out of scope in Surya
 
@@ -206,3 +335,22 @@ Marker never reaches these, so they are not ported:
 - **SVG images** stop at 300 nested elements, about where Python reaches its
   recursion limit. Numbers after the end of a path end the drawing; Python
   never returns.
+- **More pages at a time.** A long file is read, drawn and laid out on all
+  cores, with a copy of PDFium per thread. This takes more memory in `fast`.
+- **Page images are drawn when something needs them,** in `fast` too.
+- **`local.env`** is searched from the working folder upwards. Python starts at
+  its installed package.
+- **Output image formats** other than JPEG, PNG, WebP, BMP and TIFF, and output
+  encodings with several bytes per character other than Unicode's, are errors.
+  PNG files hold the same pixels but are compressed differently.
+- **Surya's log is shown.** Python leaves its logger without a handler, so
+  what it says about starting and stopping servers is lost.
+- **Stopping a model server** takes as long as the server needs. Python never
+  collects its child process, takes it for alive, and waits ten seconds.
+- **`mlx`** runs the `python3` in `PATH`, as there is no Python around the port.
+
+## CI
+
+`.github/workflows` has format, clippy and test jobs, but they have never run:
+GitHub does not start them, because "recent account payments have failed or your
+spending limit needs to be increased". The same commands pass on Prometheus.
