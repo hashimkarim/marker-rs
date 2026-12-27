@@ -199,9 +199,10 @@ or a cover (many words), or handwriting.
   Census, NACA scan, ITL slides, SP 800-37 and ResNet. `fast`, all cores (five
   runs): 9.0 → 9.4, 3.7 → 4.0, 0.9 → 1.4, 6.5 → 6.8, 2.9 → 2.9 s; four threads
   (three runs): 10.8 → 11.3, 4.7 → 5.1, 1.2 → 1.8, 8.4 → 8.8, 3.9 → 4.0 s.
-  `no_ocr` takes 0.03 to 0.5 s more. The 210 olmOCR pages, many
-  of them scans: 41.7 → 44.3 s in `fast` with all cores (three runs). Peak memory with it is at most 0.3 GB higher (Census, four threads) and as
-  often lower; it varies about as much between runs.
+  `no_ocr` takes 0.03 to 0.5 s more. The 210 olmOCR pages, many of
+  them scans: 41.7 → 44.3 s in `fast` with all cores (three runs). Peak memory
+  with it is at most 0.3 GB higher (Census, four threads) and as often lower; it
+  varies about as much between runs.
 - **No layout model for scans.** PP-DocLayout-S and -M (4.8 and 23 MB of
   weights, Apache-2.0) were the plan if scans had stayed poor. They were not
   tried, because the rules find 96% of the figures.
