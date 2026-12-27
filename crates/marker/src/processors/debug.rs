@@ -250,6 +250,12 @@ fn page_json(page: &Page) -> Value {
         let mut out = common_json(b, b.class.description());
         out["lowres_image"] = Value::Null;
         out["highres_image"] = Value::Null;
+        // The last one that Python writes.
+        let removed = out["removed"].clone();
+        if let Some(fields) = out.as_object_mut() {
+            fields.shift_remove("removed");
+            fields.insert("removed".into(), removed);
+        }
         out
     });
     set("current_children", plain.collect());
