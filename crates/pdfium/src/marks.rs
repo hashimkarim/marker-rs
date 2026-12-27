@@ -151,6 +151,18 @@ impl Page {
                     // A shading; its colours do not matter here.
                     fill = Some([128, 128, 128, 255]);
                 }
+                let is_simple = kind == PAGEOBJ_PATH && fill.is_some() && !is_slanted;
+                let parts = if is_simple { self.parts(raw) } else { Vec::new() };
+                if parts.len() > 1 {
+                    // The bars of a chart may be one path.
+                    let mut own = IDENTITY;
+                    (fns.FPDFPageObj_GetMatrix)(raw, &mut own);
+                    let own = combine(&own, matrix);
+                    let boxes = parts.iter().filter_map(|b| overlap(transform(*b, &own), visible));
+                    let part = |b| Mark { bbox: self.show(b), is_image: false, fill, stroke, is_slanted, is_connector };
+                    out.extend(boxes.map(part));
+                    continue;
+                }
                 out.push(Mark {
                     bbox: self.show(bounds),
                     is_image: kind == PAGEOBJ_IMAGE,
@@ -192,6 +204,31 @@ impl Page {
         is_known.then_some((f64::from(x), f64::from(y)))
     }
 
+    /// The boxes of the closed figures that a path consists of.
+    unsafe fn parts(&self, path: *mut c_void) -> Vec<Rect> {
+        let fns = self.fns();
+        let mut parts: Vec<Vec<(f64, f64)>> = Vec::new();
+        unsafe {
+            let count = (fns.FPDFPath_CountSegments)(path);
+            if count > MAX_SEGMENTS {
+                return Vec::new();
+            }
+            for i in 0..count {
+                let segment = (fns.FPDFPath_GetPathSegment)(path, i);
+                let Some(point) = self.point(segment) else { continue };
+                if (fns.FPDFPathSegment_GetType)(segment) == MOVE {
+                    parts.push(Vec::new());
+                }
+                if let Some(part) = parts.last_mut() {
+                    part.push(point);
+                }
+            }
+        }
+        // A move at the end draws nothing.
+        parts.retain(|p| p.len() > 1);
+        parts.into_iter().filter_map(|p| hull(p.into_iter())).collect()
+    }
+
     /// One line of three or four parts whose ends lie apart in both directions.
     unsafe fn is_bent_line(&self, path: *mut c_void) -> bool {
         let fns = self.fns();
@@ -208,8 +245,13 @@ impl Page {
         }
     }
 
+    /// Whether curves and slanted lines are a good part of a path. The round
+    /// corners of a box are not.
     unsafe fn is_slanted(&self, path: *mut c_void) -> bool {
         let fns = self.fns();
+        // So many slanted lines are a curve, however steep the rest of it is.
+        const MANY: usize = 50;
+        let (mut slanted, mut all, mut lines) = (0.0, 0.0, 0);
         unsafe {
             let count = (fns.FPDFPath_CountSegments)(path).min(MAX_SEGMENTS);
             let mut last: Option<(f64, f64)> = None;
@@ -217,18 +259,17 @@ impl Page {
                 let segment = (fns.FPDFPath_GetPathSegment)(path, i);
                 let Some(point) = self.point(segment) else { continue };
                 let kind = (fns.FPDFPathSegment_GetType)(segment);
-                if kind == CURVE {
-                    return true;
-                }
                 if let Some(last) = last.filter(|_| kind != MOVE) {
                     let (dx, dy) = ((point.0 - last.0).abs(), (point.1 - last.1).abs());
-                    if dx.min(dy) > 0.02 * dx.max(dy) && dx.min(dy) > 0.01 {
-                        return true;
+                    all += dx + dy;
+                    if kind == CURVE || dx.min(dy) > 0.02 * dx.max(dy) && dx.min(dy) > 0.01 {
+                        slanted += dx + dy;
+                        lines += usize::from(kind != CURVE);
                     }
                 }
                 last = Some(point);
             }
         }
-        false
+        slanted > 0.35 * all || lines >= MANY
     }
 }

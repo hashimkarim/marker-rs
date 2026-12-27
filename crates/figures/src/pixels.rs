@@ -15,7 +15,9 @@ const SHORT: f64 = 20.0;
 impl Page {
     /// Whether the page is one image, whose figures are no objects.
     pub fn is_scan(&self) -> bool {
-        self.marks.iter().any(|m| m.is_image && area(&m.bbox) > BACKGROUND * self.area())
+        // Some scans are cut into strips from side to side.
+        let is_strip = |m: &&Mark| m.is_image && width(&m.bbox) > 0.9 * self.size[0];
+        self.marks.iter().filter(is_strip).map(|m| area(&m.bbox)).sum::<f64>() > BACKGROUND * self.area()
     }
 
     /// Replaces the marks of a scan with what its image shows: connected ink

@@ -58,17 +58,18 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("truth", type=Path)
     parser.add_argument("folder", type=Path)
-    parser.add_argument("--mode", default="fast")
+    parser.add_argument("--mode", default="fast", choices=["fast", "no_ocr"])
     parser.add_argument("--draw", type=Path)
     parser.add_argument("--program", default=DATA / "target/release/marker_single")
     args = parser.parse_args()
     truth = json.loads(args.truth.read_text())
-    files = sorted({t["file"] for t in truth} | {t["file"] for t in truth if "nothing" in t})
+    # Pages without a figure show what is taken for one.
+    files = sorted(f.name for f in args.folder.glob("*.pdf"))
     with ThreadPoolExecutor(4) as pool:
         results = dict(zip(files, pool.map(lambda f: convert(args, args.folder / f), files)))
     total = [0, 0, 0, 0]
     for file in files:
-        marked = [t for t in truth if t["file"] == file and "nothing" not in t]
+        marked = [t for t in truth if t["file"] == file]
         wanted, given, split, lines = 0, 0, 0, []
         pictures = results[file]
         for p in pictures:
@@ -92,7 +93,8 @@ def main():
         needed = [p for p in pictures if not (p["for"] and "optional" in p["for"])]
         good = [p for p in needed if p.get("right")]
         lines += [f"  wrong: page {p['page']} {[round(v) for v in p['box']]}" for p in needed if not p.get("right")]
-        print(f"{file}: {right} of {wanted} found, {len(good)} of {len(needed)} pictures right, {split} split, {len(pictures) - len(needed)} optional")
+        if marked or pictures:
+            print(f"{file}: {right} of {wanted} found, {len(good)} of {len(needed)} pictures right, {split} split, {len(pictures) - len(needed)} optional")
         print("\n".join(lines[:60])) if lines else None
         for i, v in enumerate((right, wanted, len(good), len(needed))):
             total[i] += v

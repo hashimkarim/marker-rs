@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use figures::{Figure, Line, Role, inside, shared};
-use pyext::{split_ws, strip};
+use pyext::{html_escape, split_ws, strip};
 
 use crate::ocr::{gray_of, is_vlm_mode};
 use crate::providers::Provider;
@@ -17,6 +17,8 @@ settings! {
     }
 }
 
+/// More lines than a caption below a chart that was taken for a table has.
+const CAPTION_LINES: usize = 6;
 /// A block with this many words is a text, not a label.
 const LABEL_WORDS: usize = 12;
 
@@ -42,13 +44,15 @@ struct OwnLine {
 fn is_figure_caption(text: &str, strictly: bool) -> bool {
     regex!(
         START,
-        r"(?i)^~*(?:supplementary~+|extended~+data~+)?(?:f[il1][a-z]ure|fig\.?|chart|exhibit|scheme|plate|diagram|graph|map|illustration|abbildung|abb\.?|figura)~*(?:[a-z]{0,2}[-.]?\p{Nd}+|[ivx]+)"
+        r"(?i)^~*(?:supplementary~+|extended~+data~+)?(?:[fp][il1][a-z]ure|fig\.?|chart|exhibit|scheme|plate|diagram|graph|map|illustration|abbildung|abb\.?|figura)~*(?:[a-z]{0,2}[-.]?\p{Nd}+|[ivxl]+)"
     );
     regex!(
         STRICT,
-        r"(?i)^~*(?:supplementary~+|extended~+data~+)?(?:f[il1][a-z]ure|fig\.?|chart|exhibit|scheme|plate|diagram|graph|map|illustration|abbildung|abb\.?|figura)~*(?:[a-z]{0,2}[-.]?\p{Nd}+(?:[-.]\p{Nd}+)*[a-z]?|[ivx]+)~*(?:[.:|—–-]|\z|\n)"
+        r"(?i)^~*(?:supplementary~+|extended~+data~+)?(?:[fp][il1][a-z]ure|fig\.?|chart|exhibit|scheme|plate|diagram|graph|map|illustration|abbildung|abb\.?|figura)~*(?:[a-z]{0,2}[-.]?\p{Nd}+(?:[-.]\p{Nd}+)*[a-z]?|[ivxl]+)~*(?:[.:|—–-]|\z|\n)"
     );
-    if strictly { STRICT.is_match(text) } else { START.is_match(text) }
+    // "~gure 6.- ", from the old text of a scan.
+    regex!(MISREAD, r"^\S{1,3}ure~*\p{Nd}+\.[-–—]");
+    MISREAD.is_match(text) || if strictly { STRICT.is_match(text) } else { START.is_match(text) }
 }
 
 fn role(kind: BlockType, text: &str) -> Role {
@@ -60,10 +64,13 @@ fn role(kind: BlockType, text: &str) -> Role {
         SectionHeader => Role::Heading,
         PageHeader | PageFooter | Footnote | Caption => Role::Other,
         Table | TableOfContents | Form | Equation => Role::Table,
+        ListGroup | ListItem if is_figure_caption(text, true) => Role::Caption,
         ListGroup | ListItem | Bibliography | Code => Role::Body,
         _ => {
             let lines = strip(text).lines().filter(|l| !strip(l).is_empty()).count().max(1);
-            if words >= LABEL_WORDS && words >= 4 * lines { Role::Body } else { Role::Label }
+            // The columns of a newspaper are narrow.
+            let is_column = lines >= 4 && text.chars().count() >= 16 * lines;
+            if words >= LABEL_WORDS && (words >= 4 * lines || is_column) { Role::Body } else { Role::Label }
         }
     }
 }
@@ -81,6 +88,7 @@ impl FigureBuilder {
             marks.into_iter().map(|(size, marks)| figures::Page::new(size, marks)).collect();
         figures::drop_repeated(&mut pages);
         for (i, mut page) in pages.into_iter().enumerate() {
+            free_captions(&mut document.pages[i], &*provider, page.size);
             let (texts, lines, own) = texts(document, i, &*provider, page.size);
             page.lines = lines.clone();
             let size = page.size;
@@ -107,6 +115,57 @@ impl FigureBuilder {
     }
 }
 
+/// The layout takes captions under charts for tables at times. Makes captions
+/// of a table that has nothing else.
+fn free_captions(page: &mut Page, provider: &dyn Provider, size: [f64; 2]) {
+    let own = page.block.polygon.size();
+    let tables: Vec<BlockId> = page.structure().iter().filter(|id| id.kind == BlockType::Table).copied().collect();
+    for id in tables {
+        let bbox = page.block(id).polygon.rescale(own, size).bbox();
+        let mut lines: Vec<([f64; 4], String)> = Vec::new();
+        for line in provider.page_lines(page.number()) {
+            let place = line.line.polygon.rescale(own, size).bbox();
+            let text = strip(&line.raw_text()).to_owned();
+            if inside(&place, &bbox) > 0.5 && !text.is_empty() {
+                lines.push((place, text));
+            }
+        }
+        lines.sort_by(|a, b| a.0[1].total_cmp(&b.0[1]));
+        let at = page.structure().iter().position(|other| *other == id).unwrap_or(0);
+        // A chart that was read as a table, with its caption as the last row.
+        let start = lines.iter().position(|l| is_figure_caption(&l.1, true) && split_ws(&l.1).count() >= 4);
+        if let Some(start) = start.filter(|s| *s > 0 && lines.len() - s <= CAPTION_LINES) {
+            let rest = lines.split_off(start);
+            let hull = |a: [f64; 4], b: [f64; 4]| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])];
+            let Some(place) = rest.iter().map(|l| l.0).reduce(hull) else { continue };
+            let text: Vec<&str> = rest.iter().map(|l| l.1.as_str()).collect();
+            if place[1] > bbox[1] + 0.5 * (bbox[3] - bbox[1]) {
+                let table = [bbox[0], bbox[1], bbox[2], place[1]];
+                page.block_mut(id).polygon = Polygon::from_bbox(table).rescale(size, own).fit_to(own);
+                add_caption(page, at + 1, place, &text.join(" "), size);
+            }
+            continue;
+        }
+        if lines.is_empty() || !lines.iter().all(|l| is_figure_caption(&l.1, true)) {
+            continue;
+        }
+        page.block.remove_from_structure(&[id]);
+        page.block_mut(id).removed = true;
+        for (k, (place, text)) in lines.iter().enumerate() {
+            add_caption(page, at + k, *place, text, size);
+        }
+    }
+}
+
+fn add_caption(page: &mut Page, at: usize, place: [f64; 4], text: &str, size: [f64; 2]) {
+    let own = page.block.polygon.size();
+    let polygon = Polygon::from_bbox(place).rescale(size, own).fit_to(own);
+    let caption = page.add_block(BlockType::Caption, polygon);
+    page.block_mut(caption).structure = Some(Vec::new());
+    page.block_mut(caption).html = Some(format!("<p>{}</p>", html_escape(text)));
+    page.structure_mut().insert(at, caption);
+}
+
 /// The blocks of a page, and its lines. Lines come from the PDF; a page that
 /// has none gives its blocks.
 fn texts(
@@ -125,7 +184,8 @@ fn texts(
     let mut blocks: Vec<Text> = page.structure().iter().map(text).collect();
     let own_lines = provider.page_lines(page.number());
     if own_lines.is_empty() {
-        let line = |(n, b): (usize, &Text)| Line { bbox: b.bbox, role: b.role, block: n };
+        let line =
+            |(n, b): (usize, &Text)| Line { bbox: b.bbox, role: b.role, words: split_ws(&b.text).count(), block: n };
         let lines = blocks.iter().enumerate().map(line).collect();
         return (blocks, lines, texts_only(page, document));
     }
@@ -144,7 +204,7 @@ fn texts(
             id.kind == BlockType::Line && (0..4).all(|k| (other[k] - bbox[k]).abs() < 0.5)
         };
         let id = best.and_then(|(n, _)| page.block(blocks[n].id).structure().iter().find(is_same).copied());
-        lines.push(Line { bbox, role, block });
+        lines.push(Line { bbox, role, words: split_ws(&text).count(), block });
         own.push(OwnLine { text, id });
     }
     for (n, block) in blocks.iter_mut().enumerate() {
@@ -183,7 +243,7 @@ fn split_caption(n: usize, block: &mut Text, lines: &mut [Line], own: &[OwnLine]
 fn without_labels(html: &str) -> String {
     regex!(
         LABELS,
-        r"(?is)\A(\s*<p[^>]*>)?(.*?)((?:f[il1][a-z]ure|fig\.?|chart|exhibit|scheme|plate|diagram|graph|map|illustration|abbildung|abb\.?|figura)\s*(?:[a-z]{0,2}[-.]?\p{Nd}+(?:[-.]\p{Nd}+)*[a-z]?|[ivx]+)\s*[.:|—–-].*)\z"
+        r"(?is)\A(\s*<p[^>]*>)?(.*?)((?:[fp][il1][a-z]ure|fig\.?|chart|exhibit|scheme|plate|diagram|graph|map|illustration|abbildung|abb\.?|figura)\s*(?:[a-z]{0,2}[-.]?\p{Nd}+(?:[-.]\p{Nd}+)*[a-z]?|[ivxl]+)\s*[.:|—–-].*)\z"
     );
     let Some(parts) = LABELS.captures(html) else { return html.to_owned() };
     let labels = &parts[2];
@@ -212,7 +272,7 @@ fn place(
         }
         match block.role {
             Role::Heading => title != Some(n) && split_ws(&block.text).count() <= LABEL_WORDS,
-            Role::Label | Role::Table => {
+            Role::Label | Role::Joined | Role::Table => {
                 let parts: Vec<usize> = (0..lines.len()).filter(|&l| lines[l].block == n).collect();
                 parts.iter().filter(|l| labels.contains(l)).count() * 10 >= parts.len() * 7
             }
@@ -297,4 +357,29 @@ fn reading_position(page: &Page, texts: &[Text], bbox: &[f64; 4]) -> usize {
     }
     let mut above = blocks.iter().enumerate().filter(|(_, t)| t.is_some_and(|t| !is_below(&t)));
     above.next_back().map_or(0, |(i, _)| i + 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_figure_caption, without_labels};
+
+    #[test]
+    fn captions_of_figures() {
+        let is_strict = |t: &str| is_figure_caption(t, true);
+        assert!(
+            ["Figure 5: Title", "Fig. 2. Title", "Figure B-1. Title", "pigure l.- Read badly", "~gure 6.- Read badly"]
+                .iter()
+                .all(|t| is_strict(t))
+        );
+        assert!(
+            !["Figure 5 shows it", "Table 2: Title", "Configure 5.-", "Measure 8.- It"].iter().any(|t| is_strict(t))
+        );
+        assert!(is_figure_caption("Figure 5 Title", false));
+    }
+
+    #[test]
+    fn labels_before_a_caption() {
+        assert_eq!(without_labels("<p>0 10 20 Time Figure 3: Result</p>"), "<p>Figure 3: Result</p>");
+        assert_eq!(without_labels("<p>No caption</p>"), "<p>No caption</p>");
+    }
 }
