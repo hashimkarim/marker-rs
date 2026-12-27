@@ -113,6 +113,40 @@ PAGES = {
 for name, page in PAGES.items():
     (out / f"{name}.html").write_text(page)
 
+# Tags in tags, far deeper than Python's 1000 calls or libxml2's 256 levels.
+DEEP = 300000
+for name, tag, end in (("div", "<div>", "</div>"), ("b", "<b>", ""), ("unknown", "<x>", "</x>"), ("table", "<table><tr><td>", ""),
+                       ("list", "<ul><li>", "</li></ul>"), ("svg", "<svg><g>", ""), ("math", "<math><mrow>", "")):
+    page = f"<html><body>{tag * DEEP}text{end * DEEP}</body></html>"
+    (out / f"deep-{name}.html").write_text(page)
+    with zipfile.ZipFile(out / f"deep-{name}.epub", "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("mimetype", "application/epub+zip")
+        z.writestr("META-INF/container.xml", '<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles>'
+                   '<rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>')
+        z.writestr("book.opf", '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="i"><metadata '
+                   'xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="i">x</dc:identifier><dc:title>t</dc:title></metadata>'
+                   '<manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="a"/></spine></package>')
+        z.writestr("a.xhtml", page)
+(out / "deep-allowed.html").write_text("<div>" * 900 + "text")
+(out / "deep-hidden.html").write_text("<div style='display:none'>" + "<div>" * DEEP + "text")
+(out / "deep-formats.html").write_text("<p>" + "".join(f"<b a={i}>" for i in range(9000)) + "<p>x" * 9000)
+(out / "deep-ends.html").write_text("<div>" * 9000 + "</x>" * DEEP + "text")
+(out / "deep-calc.html").write_text(f"<p style='width:{'calc(' * DEEP}1px{')' * DEEP}'>x</p>")
+(out / "deep-rules.html").write_text("<style>p{" + "{" * DEEP + "}</style><p>x</p>")
+(out / "deep-not.html").write_text("<style>" + ":not(" * DEEP + "a" + ")" * DEEP + "{color:red}</style><p>x</p>")
+
+W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+TEXT = "<w:p><w:r><w:t>text</w:t></w:r></w:p>"
+for name, start, end in (("table", "<w:tbl><w:tr><w:tc>", "</w:tc></w:tr></w:tbl>"), ("control", "<w:sdt><w:sdtContent>", "</w:sdtContent></w:sdt>")):
+    for depth in (400, DEEP):
+        with zipfile.ZipFile(out / f"deep-{name}-{depth}.docx", "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("[Content_Types].xml", '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" '
+                       'ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" '
+                       'ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+            z.writestr("_rels/.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="a" '
+                       'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+            z.writestr("word/document.xml", f"<w:document {W}><w:body>{start * depth}{TEXT}{end * depth}</w:body></w:document>")
+
 SHEET = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
 import openpyxl  # noqa: E402
 
@@ -130,6 +164,7 @@ def workbook(name, change):
 
 workbook("merged.xlsx", lambda s: s.replace("</sheetData>", '</sheetData><mergeCells count="1"><mergeCell ref="A1:XFD1048576"/></mergeCells>'))
 workbook("far-cell.xlsx", lambda s: s.replace("</sheetData>", '<row r="1048576"><c r="XFD1048576"><v>1</v></c></row></sheetData>'))
+workbook("deep.xlsx", lambda s: s.replace("</sheetData>", "</sheetData>" + "<a>" * DEEP + "</a>" * DEEP))
 workbook("link.xlsx", lambda s: s.replace("</sheetData>", '</sheetData><hyperlinks><hyperlink ref="A1:XFD1048576" location="x"/></hyperlinks>'))
 (out / "plain.xlsx").unlink()
 

@@ -2,6 +2,8 @@
 //! Soup's tree builder. The structure follows `html/parser.py`, including
 //! what it does with unfinished and invalid markup.
 
+use std::collections::HashMap;
+
 use crate::tree::{Id, Soup, StrKind, special};
 use crate::unescape::{html5, number, unescape, windows_1252};
 
@@ -37,14 +39,19 @@ struct Tag {
     end: usize,
 }
 
+#[derive(Default)]
 struct Builder {
     soup: Soup,
     /// Open tags, starting with the document.
     stack: Vec<Id>,
+    /// How many of the open tags have each name.
+    open: HashMap<String, usize>,
+    /// The open tags whose text is of a kind of its own, by their place in `stack`.
+    special: Vec<(usize, &'static str)>,
     /// Text seen since the last tag. An empty piece still makes a string.
     data: Option<String>,
     /// Closing tags to ignore, because their void element is closed already.
-    closed_void: Vec<String>,
+    closed_void: HashMap<String, usize>,
 }
 
 impl Builder {
@@ -55,12 +62,11 @@ impl Builder {
     /// `BeautifulSoup.endData`.
     fn end_data(&mut self, kind: StrKind) {
         let Some(mut text) = self.data.take() else { return };
-        let keep = |id: &Id| matches!(self.soup.name(*id), Some("pre" | "textarea"));
-        if !self.stack.iter().any(keep) && text.bytes().all(|b| matches!(b, b' ' | b'\n' | b'\t' | b'\x0c' | b'\r')) {
+        let keeps = ["pre", "textarea"].iter().any(|name| self.is_open(name));
+        if !keeps && text.bytes().all(|b| matches!(b, b' ' | b'\n' | b'\t' | b'\x0c' | b'\r')) {
             text = if text.contains('\n') { "\n" } else { " " }.into();
         }
-        let container = self.stack.iter().rev().find_map(|id| special(self.soup.name(*id).unwrap()));
-        let kind = match (kind, container) {
+        let kind = match (kind, self.special.last().map(|s| s.1)) {
             (StrKind::Text, Some(tag)) => StrKind::Special(tag),
             (kind, _) => kind,
         };
@@ -78,27 +84,46 @@ impl Builder {
         self.end_data(StrKind::Text);
         let id = self.soup.new_tag(name, attrs);
         self.soup.append(*self.stack.last().unwrap(), id);
+        self.special.extend(special(name).map(|kind| (self.stack.len(), kind)));
+        *self.open.entry(name.into()).or_default() += 1;
         self.stack.push(id);
         if self_closing {
             self.close(name);
         } else if crate::tree::is_void(name) {
             self.close(name);
-            self.closed_void.push(name.into());
+            *self.closed_void.entry(name.into()).or_default() += 1;
         }
     }
 
     fn end_tag(&mut self, name: &str) {
-        match self.closed_void.iter().position(|t| t == name) {
-            Some(i) => drop(self.closed_void.remove(i)),
+        match self.closed_void.get_mut(name).filter(|n| **n > 0) {
+            Some(n) => *n -= 1,
             None => self.close(name),
         }
     }
 
     fn close(&mut self, name: &str) {
         self.end_data(StrKind::Text);
-        if let Some(i) = self.stack.iter().skip(1).rposition(|id| self.soup.name(*id) == Some(name)) {
-            self.stack.truncate(i + 1);
+        // Without this, every tag that closes nothing would look at all open tags.
+        if !self.is_open(name) {
+            return;
         }
+        while self.stack.len() > 1
+            && let Some(id) = self.stack.pop()
+        {
+            let closed = self.soup.name(id).unwrap_or_default();
+            if let Some(n) = self.open.get_mut(closed) {
+                *n -= 1;
+            }
+            self.special.pop_if(|(place, _)| *place == self.stack.len());
+            if closed == name {
+                break;
+            }
+        }
+    }
+
+    fn is_open(&self, name: &str) -> bool {
+        self.open.get(name).is_some_and(|n| *n > 0)
     }
 
     fn unknown_declaration(&mut self, s: &str) {
@@ -447,7 +472,7 @@ impl<'a> Parser<'a> {
 impl Soup {
     /// `BeautifulSoup(html, "html.parser")`.
     pub fn parse(html: &str) -> Soup {
-        let out = Builder { soup: Soup::empty(), stack: vec![0], data: None, closed_void: Vec::new() };
+        let out = Builder { soup: Soup::empty(), stack: vec![0], ..Builder::default() };
         let mut parser = Parser { raw: html, mode: Mode::Normal, out };
         // Python parses once while the input may continue, then once more
         // from where that stopped. The two differ for invalid references.
@@ -455,5 +480,25 @@ impl Soup {
         parser.run(i, true);
         parser.out.end_data(StrKind::Text);
         parser.out.soup
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn many_open_tags_and_many_that_close_nothing() {
+        let (depth, stray) = (100_000, "</x>".repeat(100_000));
+        let soup = Soup::parse(&format!("{}{stray}text</b>{stray}after", "<b>".repeat(depth)));
+        assert_eq!(soup.text(0, "|", false), "text|after");
+        assert_eq!(soup.find_all(0, &["b"]).len(), depth);
+    }
+
+    #[test]
+    fn text_kinds_end_with_their_tags() {
+        let soup = Soup::parse("<rt>a<b>b</b></rt>c<br></br>d<pre>  </pre>  ");
+        assert_eq!(soup.text(0, "|", false), "c|d|  | ");
+        assert_eq!(soup.html(0), "<rt>a<b>b</b></rt>c<br/>d<pre>  </pre> ");
     }
 }

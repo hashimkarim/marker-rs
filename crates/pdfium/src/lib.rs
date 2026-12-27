@@ -7,9 +7,12 @@
 use std::cell::Cell;
 use std::ffi::{CString, c_int, c_ulong, c_void};
 use std::fmt;
+use std::mem::ManuallyDrop;
 use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 mod marks;
 mod sys;
@@ -49,12 +52,38 @@ pub const PAGEOBJ_IMAGE: i32 = 3;
 pub const PAGEOBJ_FORM: i32 = 5;
 
 struct LibInner {
-    fns: Fns,
+    /// Only taken when this is dropped.
+    fns: ManuallyDrop<Fns>,
 }
 
 impl Drop for LibInner {
     fn drop(&mut self) {
-        unsafe { (self.fns.FPDF_DestroyLibrary)() }
+        let _loader = loader();
+        // SAFETY: nothing uses the library after this.
+        unsafe {
+            (self.fns.FPDF_DestroyLibrary)();
+            ManuallyDrop::drop(&mut self.fns);
+        }
+    }
+}
+
+/// Held while an instance is loaded or unloaded, and from the start of the
+/// process's exit for good.
+///
+/// PDFium has exit handlers. Threads unload their instances when they end,
+/// which can be after `join` or a scope reported them as done, and so while the
+/// process already exits. An instance that goes away while its handler runs
+/// ends the process with a segmentation fault.
+fn loader() -> MutexGuard<'static, ()> {
+    static LOADER: Mutex<()> = Mutex::new(());
+    LOADER.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The first of the exit handlers: from here on no instance comes or goes.
+extern "C" fn keep_instances() {
+    static EXITS: AtomicBool = AtomicBool::new(false);
+    if !EXITS.swap(true, Ordering::SeqCst) {
+        std::mem::forget(loader());
     }
 }
 
@@ -93,6 +122,7 @@ pub fn library_path() -> PathBuf {
 
 impl Lib {
     pub fn load(path: &Path) -> Result<Self> {
+        let _loader = loader();
         let library = unsafe { libloading::Library::new(path) }
             .map_err(|e| Error::new(format!("cannot load PDFium from {}: {e}", path.display())))?;
         let fns = unsafe { Fns::load(library) }.map_err(|e| Error::new(format!("incompatible PDFium library: {e}")))?;
@@ -105,15 +135,19 @@ impl Lib {
             renderer_type: 0,
             _reserved: [0; 4],
         };
-        unsafe { (fns.FPDF_InitLibraryWithConfig)(&config) };
-        Ok(Self(Rc::new(LibInner { fns })))
+        unsafe {
+            (fns.FPDF_InitLibraryWithConfig)(&config);
+            // Handlers run in reverse order, so this comes before those that
+            // PDFium registered just now.
+            libc::atexit(keep_instances);
+        }
+        Ok(Self(Rc::new(LibInner { fns: ManuallyDrop::new(fns) })))
     }
 
     /// The instance shared by this thread. The first thread to ask gets the
     /// library itself; every other thread loads a private copy, because two
     /// threads must never be inside the same PDFium instance.
     pub fn shared() -> Result<Self> {
-        use std::sync::atomic::{AtomicBool, Ordering};
         static CLAIMED: AtomicBool = AtomicBool::new(false);
         thread_local!(static LIB: std::cell::RefCell<Option<Lib>> = const { std::cell::RefCell::new(None) });
         LIB.with(|slot| {
@@ -130,7 +164,7 @@ impl Lib {
     /// Load an instance with its own global state, by loading a copy of the
     /// file: the dynamic loader shares instances only for the same inode.
     fn load_copy(path: &Path) -> Result<Self> {
-        use std::sync::atomic::{AtomicU32, Ordering};
+        use std::sync::atomic::AtomicU32;
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let copy = std::env::temp_dir().join(format!(
             "pdfium-{}-{}-{}",

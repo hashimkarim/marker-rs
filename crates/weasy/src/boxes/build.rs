@@ -28,6 +28,10 @@ pub trait PageContent {
     fn element(&self, name: &str, keyword: &str) -> Option<BoxRef>;
 }
 
+/// How deep boxes may be in each other. WeasyPrint calls itself at least once
+/// for each level, and Python allows 1000 calls, so it fails before that.
+const MAX_DEPTH: usize = 1000;
+
 /// Counters and quotes on the way through the document.
 #[derive(Debug, Clone, PartialEq)]
 pub struct State {
@@ -125,7 +129,11 @@ impl Document {
     /// Reads a page. `user` are style sheets from outside of it.
     pub fn open(html: &str, base: Option<&str>, user: &[&str]) -> Result<Document, String> {
         let fonts = Fonts::new()?;
-        let styles = Styles::new(Dom::parse_html(html), base.map(crate::url::ensure), user);
+        let dom = Dom::parse_html(html);
+        if let Some(failure) = crate::take_failure() {
+            return Err(failure);
+        }
+        let styles = Styles::new(dom, base.map(crate::url::ensure), user);
         if let Some(failure) = crate::take_failure() {
             return Err(failure);
         }
@@ -177,6 +185,10 @@ impl Document {
         footnotes: &mut Vec<BoxRef>,
         is_root_only: bool,
     ) -> Vec<BoxRef> {
+        if state.scopes.len() > MAX_DEPTH {
+            crate::fail("elements are nested too deeply");
+            return Vec::new();
+        }
         let style_for = |element, pseudo| self.style(element, pseudo, is_root_only);
         let Some(style) = style_for(element, None) else { return Vec::new() };
         if style.get(P::Display).at(0).is("none") {

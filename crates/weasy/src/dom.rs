@@ -13,6 +13,12 @@ use html5ever::{Attribute, ExpandedName, QualName, TokenizerResult};
 pub const SVG: &str = "http://www.w3.org/2000/svg";
 const HTML: &str = "http://www.w3.org/1999/xhtml";
 
+/// How deep elements may be in each other. Boxes may be less deep, but not all
+/// elements have one.
+const MAX_DEPTH: u32 = 10_000;
+/// How much of a page is read at a time, in bytes.
+const PIECE: usize = 1 << 12;
+
 pub type Id = usize;
 
 #[derive(Debug, Clone)]
@@ -107,9 +113,15 @@ impl Dom {
         let tokenizer = TokenizerOpts { discard_bom: false, ..TokenizerOpts::default() };
         let lines = Lines { tree: TreeBuilder::new(builder, tree_builder), open: Cell::default() };
         let tokenizer = Tokenizer::new(lines, tokenizer);
-        let input = BufferQueue::default();
-        input.push_back(html.into());
-        while let TokenizerResult::Script(_) = tokenizer.feed(&input) {}
+        // In pieces, to stop when the page asks for too much.
+        let mut rest = html;
+        while !rest.is_empty() && !crate::has_failed() {
+            let (piece, after) = rest.split_at(rest.floor_char_boundary(PIECE.min(rest.len())));
+            rest = after;
+            let input = BufferQueue::default();
+            input.push_back(piece.into());
+            while let TokenizerResult::Script(_) = tokenizer.feed(&input) {}
+        }
         tokenizer.end();
         tokenizer.sink.tree.sink.finish()
     }
@@ -121,6 +133,12 @@ impl Dom {
     }
 
     fn new_node(&mut self, kind: Kind) -> Id {
+        // Formatting elements that are not closed come again in each paragraph,
+        // so a small page can have very many nodes.
+        if self.nodes.len() == self.nodes.capacity() {
+            // With the new list there is the old one, and each node has parts.
+            crate::fits(4 * self.nodes.len(), size_of::<Node>());
+        }
         self.nodes.push(Node { kind, parent: None, children: Vec::new() });
         self.nodes.len() - 1
     }
@@ -292,11 +310,26 @@ struct Builder {
     dom: RefCell<Dom>,
     /// Elements that were moved out of tables.
     moved: RefCell<HashSet<Id>>,
+    /// How deep each node was put into the tree.
+    depths: RefCell<Vec<u32>>,
     /// The names of elements, by node.
     names: RefCell<Vec<Option<QualName>>>,
 }
 
 impl Builder {
+    /// The parser looks through all open elements for many a tag, so the time
+    /// grows with the square of the depth.
+    fn note_depth(&self, parent: Id, child: Id) {
+        let mut depths = self.depths.borrow_mut();
+        let depth = depths.get(parent).copied().unwrap_or_default() + 1;
+        let len = depths.len().max(child + 1);
+        depths.resize(len, 0);
+        depths[child] = depth;
+        if depth > MAX_DEPTH {
+            crate::fail("elements are nested too deeply");
+        }
+    }
+
     /// Whether the parser is inside a table at this element.
     fn keeps_line(&self, mut id: Id) -> bool {
         let (dom, moved) = (self.dom.borrow(), self.moved.borrow());
@@ -382,6 +415,8 @@ impl TreeSink for Builder {
                 if !(dom.tag(child) == "hr" && dom.tag(*parent) == "select") {
                     dom.append(*parent, child);
                 }
+                drop(dom);
+                self.note_depth(*parent, child);
             }
             NodeOrText::AppendText(text) => self.add_text(*parent, None, &text),
         }
@@ -455,4 +490,26 @@ fn attribute(attribute: Attribute) -> (Box<str>, String) {
     let ExpandedName { ns, local } = attribute.name.expanded();
     let name = if ns.is_empty() { (**local).into() } else { format!("{{{}}}{}", &**ns, &**local).into() };
     (name, attribute.value.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reading_stops_where_a_page_is_too_deep() {
+        let dom = Dom::parse_html(&"<div>".repeat(5000));
+        assert_eq!((crate::take_failure(), dom.elements(0).count()), (None, 1));
+        let dom = Dom::parse_html(&"<div>".repeat(300_000));
+        assert_eq!(crate::take_failure().as_deref(), Some("elements are nested too deeply"));
+        assert!(dom.len() < 20_000);
+    }
+
+    #[test]
+    fn pieces_do_not_show() {
+        let text = "ä&amp;\r\n".repeat(PIECE);
+        let dom = Dom::parse_html(&format!("<p>{text}</p>"));
+        assert_eq!(dom.len(), 6);
+        assert!(matches!(&dom.nodes[5].kind, Kind::Text(t) if *t == "ä&\n".repeat(PIECE)));
+    }
 }

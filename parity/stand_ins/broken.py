@@ -15,6 +15,7 @@ import signal
 import struct
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -117,11 +118,31 @@ def cases(kind, data):
     return "\n".join(lines).encode()
 
 
+def pass_on_ctrl_c(real):
+    """Ctrl-C ends the real program, and this one with the same code."""
+    def catches():
+        try:
+            status = Path(f"/proc/{real.pid}/status").read_text()
+        except OSError:
+            return True
+        return "SigCgt:" not in status or "State:\tZ" in status or int(status.split("SigCgt:")[1].split()[0], 16) >> signal.SIGINT - 1 & 1
+
+    def stop(*_):
+        while not catches():
+            time.sleep(0.01)
+        # `real` may be waiting already, and would wait for itself.
+        os.kill(real.pid, signal.SIGINT)
+        os._exit(os.waitstatus_to_exitcode(os.waitpid(real.pid, 0)[1]) % 256)
+
+    signal.signal(signal.SIGINT, stop)
+
+
 def serve(args):
     """The server behind another one that alters an answer."""
     port = int(args[args.index("--port") + 1])
     real = subprocess.Popen([REAL / "marker_server", "--port", str(port + 1000)])
     signal.signal(signal.SIGTERM, lambda *_: (real.terminate(), os._exit(0)))
+    pass_on_ctrl_c(real)
 
     class Handler(http.server.BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -170,7 +191,10 @@ def main():
     if program == "marker_server":
         return serve(args)
     given = cases(args[0], sys.stdin.buffer.read()) if args[0] in ("ops", "calls") else None
-    code = subprocess.run([REAL / program, *args], input=given).returncode
+    real = subprocess.Popen([REAL / program, *args], stdin=None if given is None else subprocess.PIPE)
+    pass_on_ctrl_c(real)
+    real.communicate(given)
+    code = real.returncode
     if FAULT == "late":
         crash()
     if code == 0 and given is None and FAULT != "none":

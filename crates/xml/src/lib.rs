@@ -168,6 +168,11 @@ fn parse_with(data: &[u8], is_lenient: bool) -> Result<Element> {
     parser.document()
 }
 
+/// How many elements may be in each other. What reads the tree calls itself for
+/// each of them. Python reads fewer: 256 with lxml, and some hundred where it
+/// calls itself.
+const MAX_DEPTH: usize = 10_000;
+
 fn is_name_end(c: char) -> bool {
     c.is_ascii_whitespace() || matches!(c, '/' | '>' | '=' | '<' | '"' | '\'' | '&' | '?')
 }
@@ -279,6 +284,9 @@ impl<'a> Parser<'a> {
                 }
                 let outer = stack.last().map_or(&base, |o| &o.element.scope).clone();
                 let (open, is_empty) = self.start_tag(outer)?;
+                if stack.len() == MAX_DEPTH {
+                    return self.error("elements are nested too deeply");
+                }
                 if !is_empty {
                     stack.push(open);
                 } else if stack.is_empty() {
@@ -505,6 +513,13 @@ mod tests {
         assert_eq!(a.child("v", "b").unwrap().attr("y"), Some("\""));
         assert_eq!(a.namespace("p"), Some("v"));
         assert!(matches!(a.children.last(), Some(Node::CData(t)) if t == "<&"));
+    }
+
+    #[test]
+    fn deep_documents() {
+        let nested = |depth| parse(format!("{}{}", "<a>".repeat(depth), "</a>".repeat(depth)).as_bytes());
+        assert!(nested(5000).is_ok());
+        assert!(nested(MAX_DEPTH + 1).err().unwrap().starts_with("elements are nested too deeply"));
     }
 
     #[test]

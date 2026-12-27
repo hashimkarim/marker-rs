@@ -48,7 +48,7 @@ pub struct Node {
 }
 
 /// A parsed document.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Soup {
     nodes: Vec<Node>,
 }

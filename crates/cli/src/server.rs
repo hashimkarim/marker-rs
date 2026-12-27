@@ -37,11 +37,12 @@ struct Server {
     max_upload: usize,
 }
 
-/// Threads that convert, which share the models.
-fn start_workers(models: &Models) -> mpsc::Sender<Job> {
+/// Threads that convert, which share the models. They end when the sender is
+/// dropped.
+fn start_workers(models: &Models) -> (mpsc::Sender<Job>, Vec<std::thread::JoinHandle<()>>) {
     let (sender, jobs) = mpsc::channel::<Job>();
     let jobs = Arc::new(Mutex::new(jobs));
-    for _ in 0..WORKERS {
+    let start = |_| {
         let (jobs, models) = (jobs.clone(), models.clone());
         std::thread::spawn(move || {
             let models = Rc::new(models);
@@ -50,9 +51,9 @@ fn start_workers(models: &Models) -> mpsc::Sender<Job> {
                 let Ok(job) = job else { break };
                 let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(&models)));
             }
-        });
-    }
-    sender
+        })
+    };
+    (sender, (0..WORKERS).map(start).collect())
 }
 
 fn reply(status: StatusCode, value: &Value) -> Response {
@@ -355,14 +356,21 @@ fn serve(host: &str, port: i64, defaults: Value, message: &str) -> Result<()> {
     };
     let models = Models::new(None)?;
     let viewer = Viewer::new(defaults, max_upload)?;
-    let server = Arc::new(Server { viewer, jobs: start_workers(&models), max_upload });
+    let (jobs, workers) = start_workers(&models);
+    let server = Arc::new(Server { viewer, jobs, max_upload });
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
-    runtime.block_on(async {
+    let result = runtime.block_on(async {
         let listener = tokio::net::TcpListener::bind((host, port)).await?;
         crate::print(message);
         axum::serve(listener, router(server)).await?;
         Ok(())
-    })
+    });
+    drop(runtime);
+    // A thread that still puts its models away may not meet the end of the process.
+    for worker in workers {
+        let _ = worker.join();
+    }
+    result
 }
 
 fn defaults(mode: &str, dpi: i64, max_pages: i64) -> Value {

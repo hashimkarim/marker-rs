@@ -20,6 +20,7 @@ May be used, as nothing in them comes from a library for EPUB files:
 
 - `epub/html.rs`: `parse(&[u8]) -> Option<Element>` reads HTML as libxml2 does
   and gives the root element, or `None` for a document without content.
+  It stops where more than 256 elements are open, as libxml2 does.
   `write(&[Node], Option<usize>, &mut String)` writes nodes as libxml2 does with
   indentation, which starts at the given depth.
 - `crate::archive`: `Archive::open`, `read(name)`, `contains(name)`, and

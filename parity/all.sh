@@ -52,13 +52,16 @@ llm-openrouter-vllm|env CORPORA="docs olmocr" llm.sh openrouter vllm
 docx|files.sh $B/office/docx html layout pdf no_ocr
 pptx|files.sh $B/office/pptx html layout pdf no_ocr
 xlsx|files.sh $B/office/xlsx html layout pdf no_ocr
-epub|files.sh $B/office/epub html
-epub-output|env PARITY_JOBS=1 files.sh $B/books-output layout pdf no_ocr
+epub|env ANY_ERROR=1 files.sh $B/office/epub html
+epub-output|env ANY_ERROR=1 PARITY_JOBS=1 files.sh $B/books-output layout pdf no_ocr
 html|files.sh $B/html dom layout pdf no_ocr
 weasy|files.sh $B/weasy dom styles boxes layout
 weasy-pdf|env KNOWN=$here/weasy-pdf.known files.sh $B/weasy pdf
-books|files.sh $B/books html dom layout pdf
-packages|files.sh $B/packages html
+books|env ANY_ERROR=1 files.sh $B/books html dom layout pdf
+deep|files.sh $B/deep html dom
+deep-output|env KNOWN=$here/deep.known files.sh $B/deep pdf no_ocr
+deep-pages|files.sh $B/deep-pages pdf no_ocr
+packages|env ANY_ERROR=1 files.sh $B/packages html
 sheets|files.sh $B/sheets html layout pdf
 woff2|files.sh $B/woff2 layout pdf no_ocr
 broken-zips|files.sh $B/broken-zips html
@@ -74,6 +77,7 @@ commands|commands.sh
 server|server.sh
 backends|$PY $here/backends.py
 hostile|hostile.sh
+exits|exits.sh
 END
 }
 run() { # name command

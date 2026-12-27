@@ -40,6 +40,11 @@ pub(crate) fn repeated(text: &str, count: usize) -> String {
 }
 
 /// The first error since the last call.
+/// Whether there is an error already.
+pub(crate) fn has_failed() -> bool {
+    FAILURE.with_borrow(Option::is_some)
+}
+
 pub fn take_failure() -> Option<String> {
     FAILURE.take()
 }

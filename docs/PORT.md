@@ -211,7 +211,7 @@ or a cover (many words), or handwriting.
 
 | Component | State | Proof |
 | --- | --- | --- |
-| Comparison harness (`parity/`) | done | `parity/all.sh` runs every comparison below. `parity/compare.py` is exact: files on both sides, order of keys, kind and bits of numbers. `parity/selftest.sh` replaces the port by one that crashes, stops silently, or has one small fault (a bit, a sign, `0` for `0.0`, a letter, the order of keys, an extra or missing file), and expects every script to fail: 14/14 scripts pass as they are and fail with each of their faults, 94 in all |
+| Comparison harness (`parity/`) | done | `parity/all.sh` runs every comparison below. `parity/compare.py` is exact: files on both sides, order of keys, kind and bits of numbers. `parity/selftest.sh` replaces the port by one that crashes, stops silently, or has one small fault (a bit, a sign, `0` for `0.0`, a letter, the order of keys, an extra or missing file), and expects every script to fail: 15/15 scripts pass as they are and fail with each of their faults, 96 in all |
 | pdftext 0.7.1: text, links, references, tables, plain text, CLI | done | `parity/stage.sh pdftext`: 5/5 documents and 210/210 olmOCR pages equal, tolerance 0 |
 | numpy, OpenCV and Pillow operations used by Indra (`imgops`, `pyext`) | done | `parity/ops.sh`: all random cases equal, tolerance 0 |
 | Indra 1.3.1: detection, recognition with its language models, script routing, page reading (auto and OCR), tables, math, reading order, layout, Markdown | done | `parity/stage.sh indra`: 210/210 olmOCR pages and the first 12 pages of 5/5 documents equal, tolerance 0 |
@@ -233,7 +233,7 @@ or a cover (many words), or handwriting.
 | Language model processors (table, table merge, form, complex region, image description, equation, handwriting, math block, section headers, page correction) and services (Gemini, Vertex, Claude, OpenAI, Azure, OpenRouter, Ollama) | done with made-up answers; no real service was used | `parity/llm.sh <service> <mode>`: a stand-in HTTP server answers both sides. Request bodies, schemas and headers come from the Python clients' real requests. `fast` with every service: 10/10 documents equal, for OpenAI also with three questions at a time (on longer documents Python itself crashes with three). `vllm` with Gemini, Vertex, Claude, OpenAI and OpenRouter: 210/210 pages equal; tolerance 0; the same questions |
 | Debug processor | done | `parity/stage.sh debug`: 2/2 documents and 210/210 pages equal in `blocks.json` and page images; the drawn text differs, see below |
 | Image files (`pictures`): PNG, JPEG, GIF, WebP, BMP, TIFF, ICO, PSD, JPEG 2000, AVIF in all of Pillow's colour modes; choice of the provider by content | done | `parity/images.sh`: 117/117 ordinary files equal at both resolutions; of 327 files in rare layouts 279 equal, 48 differ for the reasons in `parity/odd-images.known`; of 348 AVIF files (libavif's and AOM's public test files and 120 from Pillow) 340 equal, 8 broken ones differ for the reasons in `parity/avif.known`. `parity/files.sh $MARKER_RS_DATA/bench/images no_ocr fast` and `CORPORA=images parity/surya.sh balanced made-up`: 117/117 equal, tolerance 0 |
-| DOCX, PPTX, XLSX, EPUB to HTML (`office`: mammoth, python-pptx, openpyxl, ebooklib with libxml2's HTML repair, and Marker's providers) | done | `parity/files.sh <folder> html`: 292/292 DOCX, 210/210 PPTX, 45/45 XLSX and 46/46 EPUB files from the test suites of mammoth, python-docx, python-pptx, ebooklib, pandoc and Tika and the IDPF samples; 500/500 workbooks of `parity/make_sheets.py` and 2000/2000 books of `parity/make_books.py` with broken HTML; 2000/2000 made-up EPUB packages of `parity/make_packages.py` (507 of them refused by both sides); tolerance 0, images compared by their pixels |
+| DOCX, PPTX, XLSX, EPUB to HTML (`office`: mammoth, python-pptx, openpyxl, ebooklib with libxml2's HTML repair, and Marker's providers) | done | `parity/files.sh <folder> html`: 292/292 DOCX, 210/210 PPTX, 45/45 XLSX and 46/46 EPUB files from the test suites of mammoth, python-docx, python-pptx, ebooklib, pandoc and Tika and the IDPF samples; 500/500 workbooks of `parity/make_sheets.py` and 2000/2000 books of `parity/make_books.py` with broken HTML; 2000/2000 made-up EPUB packages of `parity/make_packages.py` (507 of them refused by both sides); for books, where the port has its own words for what is wrong, both sides have to refuse the same ones (`ANY_ERROR=1`); tolerance 0, images compared by their pixels |
 | HTML to PDF (WeasyPrint 63.1 with tinyhtml5, tinycss2, cssselect2, pydyf; `weasy`): HTML parser, styles, text shaping through Pango, layout, drawing, SVG, images, web fonts (WOFF, WOFF 2), links, bookmarks | done | `parity/files.sh <folder> dom layout pdf`: 720/720 real pages (package documentation), 1992/1992 pages of WeasyPrint's test suite (5 of them differ in `pdf`: attachments, see below), 292/292 DOCX, 210/210 PPTX, 45/45 XLSX files, 500/500 made-up workbooks, 2000/2000 made-up books and 38/38 pages with WOFF 2 fonts equal, tolerance 0. `parity/fonts.sh <folder>`: 1254067 glyphs in the embedded fonts have exactly the same outlines, widths and characters |
 | DOCX, PPTX, XLSX, HTML, EPUB to the final outputs | done | `parity/files.sh <folder> no_ocr`: 292/292 DOCX, 210/210 PPTX, 45/45 XLSX, 720/720 HTML files equal in every output, tolerance 0; 44/46 EPUB files (`bench/books-output`), each in a process of its own: on `jlreq-in-english` Python crashes (see below), and `mahabharata` (36 MB of HTML) needs more than the 19 GB that this machine can spare in Python, so it was not compared. `fast`: 50/50 HTML files and 83/100 DOCX and PPTX files equal; the other 17 are blank, where Python crashes, see below |
 | Table and OCR converters | done | `parity/stage.sh table`, `parity/stage.sh ocr` (`fast`), `parity/surya.sh table_balanced made-up`, `parity/surya.sh ocr_balanced made-up`: 5/5 documents and 210/210 pages equal in each, tolerance 0 |
@@ -244,7 +244,9 @@ or a cover (many words), or handwriting.
 | Cost | done | see Cost |
 | Independent review of the port against the Python source | done for 78a1db9 | its ten findings are fixed or listed under "Deliberate differences" |
 | Block types and other settings from config files | done | `parity/stage.sh configs`: 40 configs on 10 documents equal |
-| Files that ask for more memory than there is | done | `parity/hostile.sh` with 39 files whose numbers ask for up to 10^18 bytes, and 6 GB of memory: 28 are refused with a message and 11 converted, none crashes or hangs; `marker --workers 1` converts the good files among them, and `marker_server` answers for each and goes on |
+| Files that ask for more memory than there is, or nest hundreds of thousands deep | done | `parity/hostile.sh` with 65 files and 6 GB of memory: 43 are refused with a message and 22 converted, none crashes or hangs; `marker --workers 1` converts the good files among them, and `marker_server` answers for each and goes on |
+| Files that are nested as deep as Python can read | done | `parity/files.sh` on `parity/make_deep.py`: 175/175 books and documents equal in `html` and `dom`; in `pdf` and `no_ocr` 158/158, on the 17 of `parity/deep.known` Python fails; 24/24 pages equal in `pdf` and `no_ocr` |
+| End of the programs | done | `parity/exits.sh`: 20 rounds of the harness, `marker`, `marker_single` and `marker_server`, with threads that unload PDFium as late as possible, and with Ctrl-C in the middle of the work: every exit code is right |
 | pdf.js's test files | done | `parity/stage.sh no_ocr pdfjs`: 1128/1131 PDFs equal, 25 of them fail in both with the same message; the other three are in `parity/pdfjs-no_ocr.known`. Three more are left out: two tiling patterns that keep PDFium busy for more than 12 minutes in Python and for more than 100 s here, and `jpx_numcomps`, on which PDFium ends both programs |
 | `repr(float)` and pydantic's floats | done | `parity/calls.sh floats`: 199952/199952 equal |
 | `marker_server` and `marker_gui`: the HTTP interface and the web viewer | done | `parity/server.sh`: 80/80 answers equal |
@@ -340,6 +342,8 @@ Marker never reaches these, so they are not ported:
   thousands of pages, or list one file thousands of times. The port refuses a
   book of which more than 1 GB would be read, or whose HTML would be larger.
   Python takes the memory.
+- **What is wrong with a book** is said in the port's own words. Python passes
+  on whatever error its library runs into.
 - **Processing instructions in the metadata of a book.** Python stops with
   `'…cython_function_or_method' object has no attribute 'rfind'` when one is
   directly in the `metadata` of the package. The port ignores it, as Python does
@@ -369,6 +373,17 @@ Marker never reaches these, so they are not ported:
   put into the PDF. They have no effect on Marker's output.
 - **Rare CSS that WeasyPrint fails on.** `[*|attribute]` selectors and an empty
   side in a grid template stop the conversion in Python and are ignored here.
+- **Deep nesting.** Python stops with `maximum recursion depth exceeded` when
+  boxes are some 130 to 330 levels deep in each other, tables in a DOCX file some
+  70, rules in rules some 100 to 300. The port goes on to 1000 levels of boxes
+  and 300 of rules, and then fails with `elements are nested too deeply`. It
+  also stops at 10,000 elements in each other that have no boxes or are in an
+  Office file; Python reads hidden ones. The HTML of books ends at 256 open
+  elements on both sides, as in libxml2.
+- **Slow layouts.** The time for grids, flex boxes and columns in each other, and
+  for variables that name another one twice, doubles or more with each level,
+  as in WeasyPrint: six columns in each other take Python 31 s and the port 6 s.
+  A page with 60 of them takes the port longer than anyone waits.
 - **SVG images** stop at 300 nested elements, about where Python reaches its
   recursion limit. Numbers after the end of a path end the drawing; Python
   never returns.

@@ -140,6 +140,10 @@ fn is_space(b: u8) -> bool {
     matches!(b, b' ' | b'\t' | b'\n' | b'\x0c' | b'\r')
 }
 
+/// How many elements may be open. One more ends the document there, without
+/// that element.
+const MAX_DEPTH: usize = 256;
+
 struct Parser<'a> {
     text: &'a str,
     at: usize,
@@ -384,6 +388,10 @@ impl Parser<'_> {
     }
 
     fn push(&mut self, name: &str, attrs: Vec<(String, Option<String>)>) {
+        if self.open.len() == MAX_DEPTH {
+            self.at = self.text.len();
+            return;
+        }
         self.has_head |= name == "head" || name == "body";
         self.has_body |= name == "body";
         self.open.push(Element { name: name.to_string(), attrs, children: Vec::new() });
@@ -473,6 +481,9 @@ impl Parser<'_> {
         }
         if is_kept {
             self.push(&name, attrs);
+            if self.is_done() {
+                return;
+            }
         }
         // If the tag was left out, the rest applies to the element around it.
         let Some(name) = self.top().map(str::to_string) else { return };
@@ -713,5 +724,26 @@ fn escape(text: &str, is_attribute: bool, out: &mut String) {
             '\0'..' ' => out.push_str("&#xFFFD;"),
             c => out.push(c),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reading_stops_where_too_many_elements_are_open() {
+        let written = |depth: usize, end: &str| {
+            let page = format!("<html><body>{}text<i>in</i>{end}after", "<b>".repeat(depth));
+            let mut out = String::new();
+            write(&[Node::Element(parse(page.as_bytes()).unwrap())], None, &mut out);
+            out
+        };
+        // html and body are open, too.
+        let all = written(MAX_DEPTH - 3, &"</b>".repeat(MAX_DEPTH - 3));
+        assert!(all.contains("text<i>in</i></b>") && all.contains("after"));
+        assert!(written(MAX_DEPTH - 2, "").contains("<b>text</b></b>"));
+        assert!(written(MAX_DEPTH - 1, "").contains("<b><b/></b>"));
+        assert_eq!(written(MAX_DEPTH - 1, ""), written(300_000, "</b>"));
     }
 }

@@ -166,11 +166,25 @@ pub type Group = (Rc<[Selector]>, Vec<Declaration>);
 /// wrong.
 pub fn read_rule(prelude: &[Token], items: &[Item], base: Option<&str>) -> Option<Vec<Group>> {
     let mut out = Vec::new();
-    read_nested(prelude, items, base, &mut out)?;
+    read_nested(prelude, items, base, &mut out, 0)?;
     Some(out)
 }
 
-fn read_nested(prelude: &[Token], items: &[Item], base: Option<&str>, out: &mut Vec<Group>) -> Option<()> {
+/// How deep rules may be in each other. Each has the selectors of all around
+/// it. Python fails between 100 and 300 levels.
+const MAX_DEPTH: usize = 300;
+
+fn read_nested(
+    prelude: &[Token],
+    items: &[Item],
+    base: Option<&str>,
+    out: &mut Vec<Group>,
+    depth: usize,
+) -> Option<()> {
+    if depth > MAX_DEPTH {
+        crate::fail("rules are nested too deeply");
+        return None;
+    }
     let nesting = Token::Char('&');
     let mut prelude = prelude.to_vec();
     if prelude.contains(&nesting) {
@@ -219,7 +233,7 @@ fn read_nested(prelude: &[Token], items: &[Item], base: Option<&str>, out: &mut 
                         tokens.extend_from_slice(group);
                     }
                 }
-                read_nested(&tokens, &parse_block(content), base, out)?;
+                read_nested(&tokens, &parse_block(content), base, out, depth + 1)?;
             }
             Item::AtRule(..) => {}
         }

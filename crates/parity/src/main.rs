@@ -433,7 +433,7 @@ fn main() -> Result<(), Error> {
     let next = AtomicUsize::new(0);
     let jobs = std::env::var("PARITY_JOBS").ok().and_then(|j| j.parse().ok()).unwrap_or(4);
     std::thread::scope(|scope| {
-        for _ in 0..jobs {
+        let start = |_| {
             // Deep pages need deep recursion.
             let thread = std::thread::Builder::new().stack_size(1 << 30);
             let run = || {
@@ -455,8 +455,11 @@ fn main() -> Result<(), Error> {
                     std::fs::write(dest, serde_json::to_vec(&value).unwrap()).unwrap();
                 }
             };
-            thread.spawn_scoped(scope, run).unwrap();
-        }
+            thread.spawn_scoped(scope, run).unwrap()
+        };
+        // `join` waits until a thread has gone, the end of the scope does not.
+        let threads: Vec<_> = (0..jobs).map(start).collect();
+        threads.into_iter().for_each(|thread| thread.join().unwrap());
     });
     Ok(())
 }

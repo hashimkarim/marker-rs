@@ -324,7 +324,12 @@ impl Style {
         if !has_variable(token) {
             return None;
         }
-        if self.depth.get() > 200 {
+        // An error ends the search everywhere, or it would go on in each branch.
+        if crate::has_failed() {
+            return Some(Vec::new());
+        }
+        // Python's 1000 calls, less those that lead here.
+        if self.depth.get() > 965 {
             crate::fail("maximum recursion depth exceeded");
             return Some(Vec::new());
         }

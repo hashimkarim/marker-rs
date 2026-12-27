@@ -105,7 +105,10 @@ fn stop_on_signal() {
         for folder in TEMPORARY.lock().unwrap_or_else(PoisonError::into_inner).iter() {
             let _ = std::fs::remove_dir_all(folder);
         }
-        std::process::exit(130);
+        // The other threads may still convert. `exit` would take the libraries
+        // apart that they are in, and crash.
+        // SAFETY: ends the process at once; what was printed is written.
+        unsafe { libc::_exit(130) }
     });
     if let Err(e) = set {
         marker::log::warning(&format!("Cannot handle signals: {e}"));

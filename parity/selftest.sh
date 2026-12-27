@@ -32,6 +32,7 @@ declare -A commands=(
   [backends]="$PY $here/backends.py docker"
   [cost]="$PY $here/cost.py 1 0-3 no_ocr -- $pdf"
   [figures]="$PY $here/figures.py $here/figures/documents.json $D/bench/docs-small --mode no_ocr"
+  [exits]="env ROUNDS=1 $here/exits.sh"
   [score]="$here/score.sh selftest $work/empty"
 )
 declare -A faults=(
@@ -48,6 +49,7 @@ declare -A faults=(
   [backends]="none crash silent late kind bit text order extra missing"
   [cost]="none crash silent late missing"
   [figures]="none crash silent late missing"
+  [exits]="none crash silent"
   [score]="missing"  # there is no result for any page
 )
 one() { # script

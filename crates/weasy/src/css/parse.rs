@@ -82,10 +82,16 @@ pub fn function(token: &Token) -> Option<(&str, Vec<&Token>)> {
 
 /// Whether there is a `var()` in the token.
 pub fn has_variable(token: &Token) -> bool {
-    match function(token) {
-        Some(("var", args)) if !args.is_empty() => args[0].as_ident().is_some_and(|name| name.starts_with("--")),
-        Some((_, args)) => args.into_iter().any(has_variable),
-        None => false,
+    // `function` looks at all functions in a function, so once is enough.
+    function(token).is_some() && names_variable(token)
+}
+
+fn names_variable(token: &Token) -> bool {
+    let Token::Function(f) = token else { return false };
+    let mut arguments = f.arguments.iter().filter(|t| !t.is_blank() && !t.is(","));
+    match &*f.lower_name {
+        "var" => arguments.next().and_then(Token::as_ident).is_some_and(|name| name.starts_with("--")),
+        _ => arguments.any(names_variable),
     }
 }
 

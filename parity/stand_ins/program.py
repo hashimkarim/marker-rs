@@ -10,8 +10,10 @@ import json
 import os
 import re
 import signal
+import socket
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -32,6 +34,14 @@ def container(args: list[str]) -> None:
             port = args[args.index("-p") + 1].split(":")[-2]
             quiet = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
             note.write_text(str(subprocess.Popen(server(port), start_new_session=True, **quiet).pid))
+            # How often a side asks whether the container runs depends on how
+            # fast the server is, so it is up before anyone can ask. The case
+            # in which it dies has those questions.
+            for _ in range(600):
+                with socket.socket() as s:
+                    if s.connect_ex(("127.0.0.1", int(port))) == 0:
+                        break
+                time.sleep(0.1)
         print("0123456789abcdef")
     elif args[0] == "inspect":
         print("true" if note.exists() else "false")
