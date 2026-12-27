@@ -13,7 +13,8 @@ import re
 import struct
 import sys
 import zlib
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, wait
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import asdict
 from multiprocessing import get_context
 from pathlib import Path
@@ -679,11 +680,25 @@ def main():
     jobs.sort(key=lambda job: -job[1].stat().st_size)  # long documents first
     # PDFium's answers can depend on the documents a process opened before
     alone = 1 if os.environ.get("PARITY_ALONE") else None
-    with ProcessPoolExecutor(
-        int(os.environ.get("PARITY_JOBS", "4")), mp_context=get_context("spawn"), max_tasks_per_child=alone
-    ) as pool:
-        for _ in pool.map(run_one, jobs):
-            pass
+    workers = int(os.environ.get("PARITY_JOBS", "4"))
+    with ProcessPoolExecutor(workers, mp_context=get_context("spawn"), max_tasks_per_child=alone) as pool:
+        done = [pool.submit(run_one, job) for job in jobs]
+        wait(done)
+    # A file on which Python crashes takes the others with it.
+    left = [job for job, future in zip(jobs, done) if isinstance(future.exception(), BrokenProcessPool)]
+    for future in done:
+        if future.exception() and not isinstance(future.exception(), BrokenProcessPool):
+            raise future.exception()
+
+    def try_alone(job):
+        with ProcessPoolExecutor(1, mp_context=get_context("spawn")) as pool:
+            try:
+                pool.submit(run_one, job).result()
+            except BrokenProcessPool:
+                job[2].write_text(json.dumps({"error": "Python crashed"}))
+
+    with ThreadPoolExecutor(workers) as threads:
+        list(threads.map(try_alone, left))
 
 
 if __name__ == "__main__":

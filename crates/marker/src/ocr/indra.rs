@@ -763,14 +763,30 @@ impl TextBlock<'_> {
     }
 }
 
-/// Turns the labels and numbers of a drawing above its caption into a figure.
+/// Puts the figure next to a caption before it, or turns the labels and numbers
+/// of a drawing above its caption into a figure.
 fn make_figures(regions: &mut Vec<Region>, page_height: f64) {
     regex!(FIGURE, r"(?i)^~*(?:Figure|Fig\.?)\b");
     let captions: Vec<Region> =
         regions.iter().filter(|r| r.label == "Caption" && FIGURE.is_match(&r.text)).cloned().collect();
     for caption in captions {
-        let [cx0, cy0, cx1, _] = caption.bbox;
+        let [cx0, cy0, cx1, cy1] = caption.bbox;
         let width = (cx1 - cx0).max(1.0);
+        // The published model finds no pictures, but this loop makes figures,
+        // and one can be near the next caption, too.
+        let near = 0.0..0.08 * page_height;
+        let found = regions.iter().position(|r| {
+            let [x0, y0, x1, y1] = r.bbox;
+            matches!(r.label, "Picture" | "Figure")
+                && cx1.min(x1) - cx0.max(x0) >= 0.25 * width
+                && (near.contains(&(cy0 - y1)) || near.contains(&(y0 - cy1)))
+        });
+        if let Some(found) = found {
+            let figure = Region { label: "Figure", ..regions.remove(found) };
+            let at = regions.iter().position(|r| *r == caption).unwrap_or(regions.len());
+            regions.insert(at, figure);
+            continue;
+        }
         let is_part = |r: &&Region| {
             let [x0, y0, x1, y1] = r.bbox;
             let w = (x1 - x0).max(1.0);
