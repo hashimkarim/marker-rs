@@ -1,0 +1,5 @@
+test_api_py_test_links_10-2145c1.html.json: attachments are not put into the PDF
+test_pdf_py_test_annotations-d0bd02.html.json: attachments are not put into the PDF
+test_pdf_py_test_attachments_data-37d064.html.json: attachments are not put into the PDF
+test_pdf_py_test_attachments_data_with_anchor-916a03.html.json: attachments are not put into the PDF
+test_pdf_py_test_embedded_files_attachments-8ebfbd.html.json: attachments are not put into the PDF

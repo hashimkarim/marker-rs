@@ -118,7 +118,7 @@ fn layout_layer(
         let bleed = |property| page.get(property).num();
         let (left, top) = (bleed(P::BleedLeft), bleed(P::BleedTop));
         let width = page.margin_width() + left + bleed(P::BleedRight);
-        painting_area = [-left, -top, width, page.margin_height() + top + bleed(P::BleedBottom)];
+        painting_area = [0.0 - left, 0.0 - top, width, page.margin_height() + top + bleed(P::BleedBottom)];
     } else if new.is_kind(Kind::RowGroup) || new.is_kind(Kind::Row) {
         let is_row = new.is_kind(Kind::Row);
         let rows = if is_row { Rc::new(vec![new.clone()]) } else { new.children() };

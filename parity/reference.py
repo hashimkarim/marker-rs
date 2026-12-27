@@ -588,7 +588,9 @@ def background(box):
         if layer.image is not None:
             out += [layer.size, layer.position, layer.repeat, layer.positioning_area]
         layers.append(out)
-    return [css_value(found.color), json.loads(json.dumps(layers, default=float))]
+    # All numbers as floats, like the positions of boxes: it depends on the way to
+    # a length whether Python has 0 or 0.0, and the PDF file does not show it.
+    return [css_value(found.color), json.loads(json.dumps(layers, default=float), parse_int=float)]
 
 
 def place(box):
@@ -601,7 +603,9 @@ def place(box):
         for kind, name in (("margin", "margin_{}"), ("padding", "padding_{}"), ("border", "border_{}_width")):
             out[kind] = [position(box, name.format(side)) for side in SIDES]
     if isinstance(box, (boxes.TextBox, boxes.LineBox)):
-        out["baseline"] = position(box, "baseline")
+        # Python has a whole 0 at times, which has no sign when it is negated.
+        baseline = position(box, "baseline")
+        out["baseline"] = baseline if baseline is None else baseline + 0.0
     if isinstance(box, boxes.TextBox):
         out["justified"] = position(box, "justification_spacing")
     if getattr(box, "background", None):
