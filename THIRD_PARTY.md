@@ -5,13 +5,12 @@ much of its code follows the source of other projects, and a few files are
 copies. The texts of their licences are in [licenses](licenses), one file per
 package, made by `tools/gen_licenses.py`.
 
-**One file may not be published under Apache-2.0 yet:** `crates/office/src/epub/mod.rs`
-follows EbookLib 0.18, which is under the AGPL-3.0. It is to be replaced by code
-that someone writes from [docs/epub-behaviour.md](docs/epub-behaviour.md)
-without having seen EbookLib. Until then, do not distribute the source or the
-programs. The history of the repository keeps the present module, and until the
-end of 2026 also hyphenation patterns under the GPL and LGPL, so a public
-repository should start with a new history.
+**Do not publish the Git history.** Until the end of 2026 it holds an EPUB
+module that followed EbookLib (AGPL-3.0) and hyphenation patterns under the GPL
+and LGPL. Neither is in the present files: the EPUB module was written anew from
+[docs/epub-behaviour.md](docs/epub-behaviour.md) by an author who had seen
+neither EbookLib nor the old module. A public repository should start with a new
+history.
 
 ## Ported code
 
@@ -32,7 +31,6 @@ repository should start with a new history.
 | mammoth | 1.13.1 | BSD-2-Clause | `crates/office/src/docx` |
 | python-pptx | 1.0.2 | MIT | `crates/office/src/pptx.rs` |
 | openpyxl | 3.1.5 | MIT | `crates/office/src/xlsx` |
-| EbookLib | 0.18 | **AGPL-3.0** | `crates/office/src/epub/mod.rs`, see above |
 | libxml2 | 2.14 | MIT | `crates/office/src/epub/html.rs` |
 | Beautiful Soup | 4.15.0 | MIT | `crates/soup` |
 | CPython | 3.12 | PSF-2.0 | `crates/soup/src/parser.rs`, `crates/soup/src/entities.rs`, `crates/pyext`, `crates/xml`, `crates/office/src/archive.rs`, `crates/weasy/src/url.rs` |

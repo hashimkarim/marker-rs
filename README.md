@@ -20,4 +20,4 @@ PDF in the modes without a large model.
 This is an unofficial port and is not affiliated with Datalab. Marker's code
 is Apache-2.0. The model weights are downloaded separately and have their own
 licences. [THIRD_PARTY.md](THIRD_PARTY.md) lists all work of others in here, and
-why it may not be distributed yet: one file follows a library under the AGPL.
+why the Git history may not be published.

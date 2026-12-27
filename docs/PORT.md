@@ -336,6 +336,14 @@ Marker never reaches these, so they are not ported:
 - **Office files and books** may unpack to 500 MB and have 10,000 entries, as in
   Marker, but the port counts the bytes that really come out, not those that the
   archive declares.
+- **Books that name a file many times.** A small book can put one picture on
+  thousands of pages, or list one file thousands of times. The port refuses a
+  book of which more than 1 GB would be read, or whose HTML would be larger.
+  Python takes the memory.
+- **Processing instructions in the metadata of a book.** Python stops with
+  `'…cython_function_or_method' object has no attribute 'rfind'` when one is
+  directly in the `metadata` of the package. The port ignores it, as Python does
+  everywhere else.
 - **No progress bars** except one for the files of a batch.
 - **`marker_gui`** reads its options by the rules of the other commands, so an
   unknown option is an error.
