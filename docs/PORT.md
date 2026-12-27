@@ -425,6 +425,11 @@ Marker never reaches these, so they are not ported:
   changes its type, and stops later with `"Table" object has no field
   "has_continuation"` if the text goes on in the next block. The port makes it a
   text block.
+- **Blocks in right-to-left pages.** WeasyPrint stops with an `AssertionError` in
+  `avoid_collisions` when a block with its own formatting context, such as one
+  with `overflow: hidden`, is in an element with `direction: rtl`, so Marker
+  cannot convert many Arabic and Hebrew web pages. The port puts the block at the
+  right edge, as WeasyPrint does with tables and pictures, and converts the page.
 - **Codes that are no characters.** Some fonts give PDFium codes above
   0x10FFFF. Python stops with `chr() arg not in range(0x110000)` (pdf.js's
   `issue11768_reduced`) or `Python int too large to convert to C int`

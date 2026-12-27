@@ -101,9 +101,13 @@ scripts do so.
 ## Rust crates in the programs
 
 `Cargo.lock` has the versions. [licenses/rust-crates.txt](licenses/rust-crates.txt)
-lists each with its licence and has the texts. None is under a copyleft licence:
+lists each with its licence and has the texts, for all systems, not only the
+one that a program is built for. None needs a copyleft licence (`r-efi` offers
+LGPL-2.1 as one of three):
 they are under MIT, Apache-2.0, BSD, ISC, Zlib, IJG, 0BSD, CC0, Unicode-3.0,
-Unlicense and CDLA-Permissive-2.0 (the certificates of `webpki-roots`).
+Unlicense and CDLA-Permissive-2.0 (the certificates of `webpki-roots`). The list
+also has the texts of the C libraries in the crates, such as libwebp's licence
+(BSD-3-Clause) and its `PATENTS` file.
 
 ## Not in the repository, loaded when the programs run
 

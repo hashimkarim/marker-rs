@@ -1,8 +1,8 @@
-"""tools/gen_licenses.py <site-packages> <Python LICENSE.txt>
+"""tools/gen_licenses.py [<site-packages> <Python LICENSE.txt>]
 
 Collects the licence texts that THIRD_PARTY.md refers to in licenses/: those of
-the Python packages that the port follows, and those of the Rust crates that are
-compiled into the programs.
+the Python packages that the port follows, and those of the Rust crates in
+Cargo.lock, whatever system they are for. Without arguments only the latter.
 """
 
 import json
@@ -17,7 +17,7 @@ PACKAGES = """anthropic beautifulsoup4 click cssselect2 fastapi filetype ftfy go
 huggingface_hub indra_ocr mammoth markdown2 markdownify marker_pdf numpy openai opencv_python_headless openpyxl
 pdftext pillow pydantic pydantic_settings pydyf pyphen pypdfium2 python_dotenv python_pptx rapidfuzz scikit_learn
 surya_ocr tinycss2 tinyhtml5 weasyprint webencodings""".split()
-FILE = re.compile(r"(licen[cs]e|copying|notice|copyright|unlicense)", re.I)
+FILE = re.compile(r"(licen[cs]e|copying|notice|copyright|unlicense|patents)", re.I)
 
 
 def texts(folder, files):
@@ -37,7 +37,7 @@ def packages(site):
 
 def crates():
     out = subprocess.run(
-        ["cargo", "metadata", "--format-version", "1", "--offline", "--filter-platform", "x86_64-unknown-linux-gnu"],
+        ["cargo", "metadata", "--format-version", "1", "--locked"],
         cwd=ROOT, capture_output=True, text=True, check=True).stdout
     found = {}
     data = json.loads(out)
@@ -47,9 +47,8 @@ def crates():
         if package["source"] is None or package["id"] not in used:
             continue
         folder = Path(package["manifest_path"]).parent
-        files = sorted(f for f in folder.iterdir() if f.is_file() and FILE.match(f.name))
-        # Some keep only the licence of the library in them, next to its source.
-        files = files or sorted(f for f in folder.rglob("*") if f.is_file() and FILE.match(f.name) and f.suffix != ".rs")
+        # Those of the libraries that a crate brings are next to their source.
+        files = sorted(f for f in folder.rglob("*") if f.is_file() and FILE.match(f.name) and f.suffix in ("", ".txt", ".md", ".rst"))
         label = f"{package['name']} {package['version']} ({package['license']})"
         names.append(label if files else f"{label}: no licence file in the package")
         for file in files:
@@ -61,6 +60,7 @@ def crates():
 
 
 OUT.mkdir(exist_ok=True)
-packages(Path(sys.argv[1]))
-(OUT / "cpython-3.12.txt").write_text(Path(sys.argv[2]).read_text())
+if sys.argv[1:]:
+    packages(Path(sys.argv[1]))
+    (OUT / "cpython-3.12.txt").write_text(Path(sys.argv[2]).read_text())
 crates()
