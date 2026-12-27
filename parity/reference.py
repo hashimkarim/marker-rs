@@ -461,7 +461,8 @@ def styles(path):
     out = []
     for element, pseudo in sorted(get._computed_styles, key=lambda key: (ids[key[0]], key[1] or "")):
         style = get(element, pseudo)
-        values = {name: style[name] for name in INITIAL_VALUES}
+        # WeasyPrint looks properties up by name; the order means nothing.
+        values = {name: style[name] for name in sorted(INITIAL_VALUES)}
         values = {name: css_value(value) for name, value in values.items()}
         values = {name: value for name, value in values.items() if value != css_value(INITIAL_VALUES[name])}
         out.append([element.tag, pseudo, values])

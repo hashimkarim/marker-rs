@@ -74,7 +74,7 @@ for name in sorted(wanted):
             continue
         found = [distance(p, q) for p, q in zip(x, y)]
         drawn += len(found)
-        bad = [j for j, d in enumerate(found) if d is None or d > 1]
+        bad = [j for j, d in enumerate(found) if d != 0]
         worst = max([worst, *(d for d in found if d is not None)])
         if bad:
             failures += 1

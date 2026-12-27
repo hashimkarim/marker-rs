@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use marker::providers::WebPage;
 use regex::Captures;
 use serde_json::{Map, Value, json};
 use weasy::Document;
@@ -160,20 +161,26 @@ pub fn styles(path: &Path) -> Result<Value, Error> {
     Ok(json!({"tree": tree(dom, styles.root), "styles": out}))
 }
 
+/// The tree of a page, before its styles are read.
 pub fn dom(path: &Path) -> Result<Value, Error> {
-    let document = document(path)?;
-    let styles = document.styles.borrow();
-    Ok(json!({"tree": tree(&styles.context.dom, styles.root)}))
+    let dom = Dom::parse_html(&source(path)?.html);
+    let root = dom.root().ok_or("The page is empty.")?;
+    Ok(json!({"tree": tree(&dom, root)}))
+}
+
+/// The page that a file becomes, with the styles that Marker adds.
+fn source(path: &Path) -> Result<WebPage, Error> {
+    if path.extension().is_none_or(|e| e != "html") {
+        return WebPage::read(path);
+    }
+    let html = String::from_utf8_lossy(&std::fs::read(path)?).into_owned();
+    Ok(WebPage { html, base_url: None, styles: vec![EXTRA_CSS.to_owned()] })
 }
 
 fn document(path: &Path) -> Result<Document, Error> {
-    if path.extension().is_none_or(|e| e != "html") {
-        let page = marker::providers::WebPage::read(path)?;
-        let styles: Vec<&str> = page.styles.iter().map(String::as_str).collect();
-        return Ok(Document::open(&page.html, page.base_url.as_deref(), &styles)?);
-    }
-    let html = String::from_utf8_lossy(&std::fs::read(path)?).into_owned();
-    Ok(Document::open(&html, None, &[EXTRA_CSS])?)
+    let page = source(path)?;
+    let styles: Vec<&str> = page.styles.iter().map(String::as_str).collect();
+    Ok(Document::open(&page.html, page.base_url.as_deref(), &styles)?)
 }
 
 fn class_name(new: &BoxRef) -> &'static str {
