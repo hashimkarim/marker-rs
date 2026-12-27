@@ -1,5 +1,5 @@
 use std::rc::Rc;
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 
 use super::{LayoutBuilder, LineBuilder, OcrBuilder};
 use crate::ocr::{Models, is_vlm_mode};
@@ -59,7 +59,7 @@ impl DocumentBuilder {
         let mut images = images.into_iter();
         let pages = numbers.iter().map(|&number| {
             let mut page = Page::new(number, provider.page_bbox(number));
-            page.lowres_image = images.next().map(|i| OnceLock::from(Arc::new(i))).unwrap_or_default();
+            page.lowres_image = images.next().map(OnceLock::from).unwrap_or_default();
             page.refs = provider.page_refs(number).to_vec();
             page.pdftext_page = provider.pdftext_page(number);
             page
@@ -90,7 +90,7 @@ impl DocumentBuilder {
         }
         let numbers: Vec<usize> = pages.iter().map(|p| p.number()).collect();
         for (page, image) in pages.iter().zip(provider.images(&numbers, self.highres_image_dpi)?) {
-            page.highres_image.get_or_init(|| Arc::new(image));
+            page.highres_image.get_or_init(|| image);
         }
         Ok(())
     }

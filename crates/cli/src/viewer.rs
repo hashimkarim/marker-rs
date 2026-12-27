@@ -1,8 +1,8 @@
 //! The web viewer: keeps uploaded files and converts one page at a time.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::{LazyLock, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Instant;
 
 use base64::Engine;
@@ -16,8 +16,9 @@ use marker::{Result, output, providers};
 use pyext::{round_n, strip};
 use serde_json::{Map, Value, json};
 
-use crate::config::{Values, converter};
+use crate::config::{Values, converter, is_set};
 use crate::options::MODES;
+use crate::pool::{Pool, task};
 
 /// The longest side of the page image that the browser gets.
 const LARGEST_SIDE: f64 = 1600.0;
@@ -42,7 +43,7 @@ fn invalid<T>(message: impl Into<String>) -> Result<T> {
 }
 
 /// The page that the browser shows.
-pub fn page() -> String {
+pub fn html() -> String {
     include_str!("web/viewer.html").replace("__LOGO__", &BASE64_STANDARD.encode(include_bytes!("web/logo.png")))
 }
 
@@ -144,7 +145,7 @@ impl Viewer {
         })
     }
 
-    pub fn upload(&self, data: &[u8], name: &str) -> Result<Value> {
+    pub fn upload(&self, data: &[u8], name: &str, pool: &Pool) -> Result<Value> {
         if data.is_empty() {
             return invalid("Uploaded file is empty.");
         }
@@ -165,8 +166,8 @@ impl Viewer {
         let path = self.folder.join(format!("{id}{extension}"));
         std::fs::write(&path, data)?;
         let is_image = !is_pdf && IMAGE_EXTENSIONS.contains(&&*extension);
-        let pages = match if is_image { providers::frame_count(&path) } else { providers::page_count(&path) } {
-            Ok(pages) => pages.max(1),
+        let pages = match pool.run(task("count", json!({"path": path, "is_image": is_image})), None) {
+            Ok(pages) => pages.parse::<usize>()?.max(1),
             Err(e) => {
                 let _ = std::fs::remove_file(&path);
                 return invalid(format!("Could not read document: {e}"));
@@ -180,8 +181,8 @@ impl Viewer {
         Ok(json!({"id": id, "pages": pages, "filename": name}))
     }
 
-    /// Converts page `number` of an uploaded file.
-    pub fn page(&self, id: &str, number: i64, options: &Values, models: &Rc<Models>) -> Result<Value> {
+    /// Converts page `number` of an uploaded file, to JSON.
+    pub fn page(&self, id: &str, number: i64, options: &Values, pool: &Pool) -> Result<String> {
         let found = |f: &&File| f.id == id;
         let file = self.files.lock().unwrap_or_else(PoisonError::into_inner);
         let Some((path, pages)) = file.iter().find(found).map(|f| (f.path.clone(), f.pages)) else {
@@ -222,118 +223,128 @@ impl Viewer {
         ] {
             values.insert(name.into(), value);
         }
-
-        let start = Instant::now();
-        let converter = converter(&values, models.clone(), |_| {})?;
-        // When the layout, the reading and the other steps were done.
-        let (begin, mut layout, mut read) = (Instant::now(), None, None);
-        let mut document = converter.build(&path, |step, _| match step {
-            "LayoutBuilder" => layout = Some(begin.elapsed()),
-            "DocumentBuilder" => read = Some(begin.elapsed()),
-            _ => {}
-        })?;
-        let built = begin.elapsed();
-        let (layout, read) = (layout.unwrap_or(built), read.unwrap_or(built));
-        let provider = document.provider.clone().ok_or("the document has no source")?;
-        let number = number as usize;
-        let mut picture = provider.images(&[number], dpi)?.remove(0);
-
-        let render_start = Instant::now();
-        let config = crate::config::config(&values)?;
-        let mut render = |format| Renderer::new(format, &config)?.render(&mut document);
-        let (html, markdown) = (render(Format::Html)?, render(Format::Markdown)?);
-        let page_json = render(Format::Json)?.value.map_or(Value::Null, |mut v| v["children"][0].take());
-        let chunks = render(Format::Chunks)?.value.map_or(Value::Null, |mut v| v["blocks"].take());
-        let image_format = output::image_format().to_lowercase();
-        let mut images = Map::new();
-        for (name, image) in &markdown.images {
-            images.insert(name.clone(), data_url(&image_format, &output::encode_image(image)?).into());
-        }
-
-        let scale = (LARGEST_SIDE / picture.w.max(picture.h).max(1) as f64).min(1.0);
-        if scale < 1.0 {
-            let size = |n: usize| (round_n(n as f64 * scale, 0) as usize).max(1);
-            picture = imgops::resize_lanczos(&picture, size(picture.w), size(picture.h));
-        }
-        let page = &document.pages[0];
-        let from = page.block.polygon.size().map(|s| s.max(1.0));
-        let to = [picture.w as f64, picture.h as f64];
-        let place = |polygon: &Polygon| polygon.rescale(from, to).bbox().map(|v| round_n(v, 1));
-        let method = page.block.method.map_or("pdftext", Method::name);
-
-        let mut ids = Vec::new();
-        page.structure().iter().for_each(|id| visit(&document, *id, &mut ids));
-        let blocks: Vec<Value> = ids
-            .iter()
-            .map(|id| {
-                let block = document.block(*id);
-                // In Python, rendering these marks them as shown.
-                let is_shown = match block.kind() {
-                    BlockType::PageHeader | BlockType::PageFooter => keeps,
-                    BlockType::ComplexRegion => block.html().is_some(),
-                    _ => false,
-                };
-                json!({
-                    "id": block.id.to_string(),
-                    "label": block.kind().name(),
-                    "box": place(&block.polygon),
-                    "text": strip(&document.raw_text(*id)),
-                    "html": sanitize(block.html.as_deref().unwrap_or_default()),
-                    "source": block.method.map_or(method, Method::name),
-                    "ignored": block.ignore_for_output && !is_shown,
-                })
-            })
-            .collect();
-        let line = |text: &str, polygon: &Polygon| {
-            let text = strip(text);
-            (!text.is_empty()).then(|| json!({"box": place(polygon), "text": text}))
-        };
-        let own = document.page_contained(0, Some(&[BlockType::Line]));
-        let lines: Vec<Value> = if own.is_empty() {
-            provider.page_lines(number).iter().filter_map(|l| line(&l.raw_text(), &l.line.polygon)).collect()
-        } else {
-            let own = own.iter().filter(|id| !document.block(**id).removed);
-            own.filter_map(|id| line(&document.raw_text(*id), &document.block(*id).polygon)).collect()
-        };
-
-        let mode = converter.mode();
-        let source = if mode == "no_ocr" {
-            "no_ocr"
-        } else if is_vlm_mode(mode) {
-            "surya"
-        } else if method == "surya" {
-            if matches!(mode, "fast" | "indra") { "indra" } else { "surya" }
-        } else if blocks.iter().any(|b| b["source"] == "surya") {
-            "hybrid"
-        } else {
-            "text"
-        };
-        let ms = |time: std::time::Duration| round_n(time.as_secs_f64() * 1000.0, 1);
-        Ok(json!({
-            "page": number + 1,
-            "page_index": number,
-            "w": picture.w,
-            "h": picture.h,
-            "img": data_url("jpeg", &imgops::encode_jpeg_quality(&picture, 84)),
-            "source": source,
-            "mode_used": mode,
-            "blocks": blocks,
-            "lines": lines,
-            "markdown": markdown.text,
-            "preview_html": sanitize(&inline_images(body(&html.text), &images)),
-            "html": sanitize(&html.text),
-            "chunks": chunks,
-            "json": page_json,
-            "images_count": images.len(),
-            "timings": {
-                "layout_ms": ms(layout),
-                "ocr_ms": ms(read.saturating_sub(layout)),
-                "postprocess_ms": ms(built.saturating_sub(read)),
-                "render_ms": ms(render_start.elapsed()),
-                "total_ms": ms(start.elapsed()),
-            },
-        }))
+        let parts = json!({"path": path, "number": number, "dpi": dpi, "values": values});
+        pool.run(task("page", parts), Some(&values))
     }
+}
+
+/// How many pages a file has.
+pub fn count(path: &Path, is_image: bool) -> Result<usize> {
+    if is_image { providers::frame_count(path) } else { providers::page_count(path) }
+}
+
+/// The part of a worker in [`Viewer::page`].
+pub fn page(path: &Path, number: usize, dpi: f64, values: &Values, models: &Rc<Models>) -> Result<Value> {
+    let keeps = is_set(values, "keep_pageheader_in_output");
+    let start = Instant::now();
+    let converter = converter(values, models.clone(), |_| {})?;
+    // When the layout, the reading and the other steps were done.
+    let (begin, mut layout, mut read) = (Instant::now(), None, None);
+    let mut document = converter.build(path, |step, _| match step {
+        "LayoutBuilder" => layout = Some(begin.elapsed()),
+        "DocumentBuilder" => read = Some(begin.elapsed()),
+        _ => {}
+    })?;
+    let built = begin.elapsed();
+    let (layout, read) = (layout.unwrap_or(built), read.unwrap_or(built));
+    let provider = document.provider.clone().ok_or("the document has no source")?;
+    let mut picture = provider.images(&[number], dpi)?.remove(0);
+
+    let render_start = Instant::now();
+    let config = crate::config::config(values)?;
+    let mut render = |format| Renderer::new(format, &config)?.render(&mut document);
+    let (html, markdown) = (render(Format::Html)?, render(Format::Markdown)?);
+    let page_json = render(Format::Json)?.value.map_or(Value::Null, |mut v| v["children"][0].take());
+    let chunks = render(Format::Chunks)?.value.map_or(Value::Null, |mut v| v["blocks"].take());
+    let image_format = output::image_format().to_lowercase();
+    let mut images = Map::new();
+    for (name, image) in &markdown.images {
+        images.insert(name.clone(), data_url(&image_format, &output::encode_image(image)?).into());
+    }
+
+    let scale = (LARGEST_SIDE / picture.w.max(picture.h).max(1) as f64).min(1.0);
+    if scale < 1.0 {
+        let size = |n: usize| (round_n(n as f64 * scale, 0) as usize).max(1);
+        picture = Arc::new(imgops::resize_lanczos(&picture, size(picture.w), size(picture.h)));
+    }
+    let page = &document.pages[0];
+    let from = page.block.polygon.size().map(|s| s.max(1.0));
+    let to = [picture.w as f64, picture.h as f64];
+    let place = |polygon: &Polygon| polygon.rescale(from, to).bbox().map(|v| round_n(v, 1));
+    let method = page.block.method.map_or("pdftext", Method::name);
+
+    let mut ids = Vec::new();
+    page.structure().iter().for_each(|id| visit(&document, *id, &mut ids));
+    let blocks: Vec<Value> = ids
+        .iter()
+        .map(|id| {
+            let block = document.block(*id);
+            // In Python, rendering these marks them as shown.
+            let is_shown = match block.kind() {
+                BlockType::PageHeader | BlockType::PageFooter => keeps,
+                BlockType::ComplexRegion => block.html().is_some(),
+                _ => false,
+            };
+            json!({
+                "id": block.id.to_string(),
+                "label": block.kind().name(),
+                "box": place(&block.polygon),
+                "text": strip(&document.raw_text(*id)),
+                "html": sanitize(block.html.as_deref().unwrap_or_default()),
+                "source": block.method.map_or(method, Method::name),
+                "ignored": block.ignore_for_output && !is_shown,
+            })
+        })
+        .collect();
+    let line = |text: &str, polygon: &Polygon| {
+        let text = strip(text);
+        (!text.is_empty()).then(|| json!({"box": place(polygon), "text": text}))
+    };
+    let own = document.page_contained(0, Some(&[BlockType::Line]));
+    let lines: Vec<Value> = if own.is_empty() {
+        provider.page_lines(number).iter().filter_map(|l| line(&l.raw_text(), &l.line.polygon)).collect()
+    } else {
+        let own = own.iter().filter(|id| !document.block(**id).removed);
+        own.filter_map(|id| line(&document.raw_text(*id), &document.block(*id).polygon)).collect()
+    };
+
+    let mode = converter.mode();
+    let source = if mode == "no_ocr" {
+        "no_ocr"
+    } else if is_vlm_mode(mode) {
+        "surya"
+    } else if method == "surya" {
+        if matches!(mode, "fast" | "indra") { "indra" } else { "surya" }
+    } else if blocks.iter().any(|b| b["source"] == "surya") {
+        "hybrid"
+    } else {
+        "text"
+    };
+    let ms = |time: std::time::Duration| round_n(time.as_secs_f64() * 1000.0, 1);
+    Ok(json!({
+        "page": number + 1,
+        "page_index": number,
+        "w": picture.w,
+        "h": picture.h,
+        "img": data_url("jpeg", &imgops::encode_jpeg_quality(&picture, 84)),
+        "source": source,
+        "mode_used": mode,
+        "blocks": blocks,
+        "lines": lines,
+        "markdown": markdown.text,
+        "preview_html": sanitize(&inline_images(body(&html.text), &images)),
+        "html": sanitize(&html.text),
+        "chunks": chunks,
+        "json": page_json,
+        "images_count": images.len(),
+        "timings": {
+            "layout_ms": ms(layout),
+            "ocr_ms": ms(read.saturating_sub(layout)),
+            "postprocess_ms": ms(built.saturating_sub(read)),
+            "render_ms": ms(render_start.elapsed()),
+            "total_ms": ms(start.elapsed()),
+        },
+    }))
 }
 
 impl Drop for Viewer {

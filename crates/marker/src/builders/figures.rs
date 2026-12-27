@@ -1,4 +1,4 @@
-use std::{collections::HashSet, sync::Arc};
+use std::collections::HashSet;
 
 use figures::{Figure, Line, Role, inside, shared};
 use pyext::{html_escape, split_ws, strip};
@@ -147,7 +147,7 @@ fn render(document: &Document, provider: &dyn Provider, pages: Vec<usize>, highr
     let numbers: Vec<usize> = missing.iter().map(|p| p.number()).collect();
     let dpi = if highres { document.highres_image_dpi } else { document.lowres_image_dpi };
     for (page, image) in missing.into_iter().zip(provider.images(&numbers, dpi)?) {
-        if highres { &page.highres_image } else { &page.lowres_image }.get_or_init(|| Arc::new(image));
+        if highres { &page.highres_image } else { &page.lowres_image }.get_or_init(|| image);
     }
     Ok(())
 }

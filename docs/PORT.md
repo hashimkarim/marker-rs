@@ -244,7 +244,10 @@ or a cover (many words), or handwriting.
 | Cost | done | see Cost |
 | Independent review of the port against the Python source | done for 78a1db9 | its ten findings are fixed or listed under "Deliberate differences" |
 | Block types and other settings from config files | done | `parity/stage.sh configs`: 40 configs on 10 documents equal |
-| Files that ask for more memory than there is, or nest hundreds of thousands deep | done | `parity/hostile.sh` with 65 files and 6 GB of memory: 43 are refused with a message and 22 converted, none crashes or hangs; `marker --workers 1` converts the good files among them, and `marker_server` answers for each and goes on |
+| Files that ask for more memory than there is, or nest hundreds of thousands deep | done | `parity/hostile.sh` with 68 files and 6 GB of memory: 3 have an unknown extension, 43 are refused with a message and 22 converted, none crashes or hangs; `marker --workers 1` converts the good files among them, and `marker_server` answers for each and goes on |
+| Large files, under a memory limit | done | `parity/memory.py`: finds the lowest limit on memory under which Python converts a file (`parity/make_large.py`: pictures of 108 to 380 million pixels in seven formats, an A0 scan at 300 dpi in three modes, a page of 5000 points, a wide table, a picture in a DOCX, a workbook with one far cell), and runs the port under the same limit: 21/21 cases are converted. Where it was measured, the port needs about half |
+| Files that take all memory while they are converted | done | `parity/heavy.sh` on `parity/make_heavy.py` (a DOCX of 2.5 MB that unpacks to 400 MB of tiny paragraphs, HTML with a million cells, a PDF whose content of 5 MB is far larger unpacked), in 4 GB without swap: `marker_server` answers with an error for each and converts what comes after it, `marker` converts the other files; the system ends no process |
+| Recent papers (YOLO, GAN, DDPM, Adam, Bitcoin) | done | `parity/stage.sh fast papers`: 5/5 equal; `parity/stage.sh no_ocr papers`: 3/5 equal, on the two of `parity/papers-no_ocr.known` Python fails, see "Tables that are texts" |
 | Files that are nested as deep as Python can read | done | `parity/files.sh` on `parity/make_deep.py`: 175/175 books and documents equal in `html` and `dom`; in `pdf` and `no_ocr` 158/158, on the 17 of `parity/deep.known` Python fails; 24/24 pages equal in `pdf` and `no_ocr` |
 | End of the programs | done | `parity/exits.sh`: 20 rounds of the harness, `marker`, `marker_single` and `marker_server`, with threads that unload PDFium as late as possible, and with Ctrl-C in the middle of the work: every exit code is right |
 | pdf.js's test files | done | `parity/stage.sh no_ocr pdfjs`: 1128/1131 PDFs equal, 25 of them fail in both with the same message; the other three are in `parity/pdfjs-no_ocr.known`. Three more are left out: two tiling patterns that keep PDFium busy for more than 12 minutes in Python and for more than 100 s here, and `jpx_numcomps`, on which PDFium ends both programs |
@@ -330,11 +333,24 @@ Marker never reaches these, so they are not ported:
   `OUTPUT_DIR` changes it for both.
 - **A crashed worker** fails the file it had, and another takes its place, also
   with `--workers 1`. Python's pool waits forever.
-- **Files that ask for too much memory** fail alone, with "not enough memory":
+- **Conversions in processes of their own.** `marker_server` and `marker_gui`
+  convert in worker processes, which stay for the next request, so models are
+  loaded once. What ends a worker fails its request only. On Linux each worker
+  has a limit on its memory (`RLIMIT_DATA`): a request to the server gets half of what is
+  free then, the files of `marker` equal parts, and at least 1 GB. A
+  document that does not fit is tried once more alone, with all that is free. So
+  a file cannot end the server through memory, as long as other programs do not
+  take what was free. The limit does not count swap. On macOS and Windows there
+  is no such limit; there only the separate process protects the server.
+  `marker_single` has no second process: a file can still take all the memory,
+  and the system then ends the program, as it does Python's.
+- **Files that ask for too much memory at once** fail with "not enough memory":
   before a buffer is made whose size comes from the file (page images, pictures,
-  fonts, gradients, tables), the port checks what is available, and in a
-  container what is left of its limit. Python takes the memory until the system
-  ends it. On macOS half of the memory is taken for free, on Windows 4 GB.
+  fonts, gradients, tables), the port checks its size against the memory and swap
+  that is left, in a container also of its limit. What Python can convert in the
+  same memory is not refused (`parity/memory.py`). Python takes the memory until
+  the system ends it. On macOS half of the memory is taken for free, on Windows
+  4 GB.
 - **Office files and books** may unpack to 500 MB and have 10,000 entries, as in
   Marker, but the port counts the bytes that really come out, not those that the
   archive declares.

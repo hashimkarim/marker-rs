@@ -32,7 +32,7 @@ pub trait Provider {
     /// The pages to convert, by number.
     fn page_range(&self) -> &[usize];
 
-    fn images(&self, pages: &[usize], dpi: f64) -> Result<Vec<Rgb>>;
+    fn images(&self, pages: &[usize], dpi: f64) -> Result<Vec<Arc<Rgb>>>;
 
     fn page_bbox(&self, page: usize) -> Polygon;
 

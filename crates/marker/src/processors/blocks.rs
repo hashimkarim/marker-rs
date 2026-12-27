@@ -89,7 +89,7 @@ impl BlockRelabelProcessor {
     fn process(&self, document: &mut Document) -> Result<()> {
         let rules = self.rules();
         for page in &mut document.pages {
-            for id in page.structure().to_vec() {
+            for id in page.structure_ids() {
                 let Some(&(threshold, kind)) = rules.get(&id.kind) else { continue };
                 let old = page.block(id);
                 let confidence = old.top_k.iter().find(|k| k.0 == id.kind).map_or(0.0, |k| k.1);
@@ -116,7 +116,7 @@ impl BlankPageProcessor {
         }
         for i in 0..document.pages.len() {
             let page = &document.pages[i];
-            let &[id] = page.structure() else { continue };
+            let [id] = page.structure_ids()[..] else { continue };
             let covered = page.block.polygon.intersection_pct(&page.block(id).polygon);
             let is_picture = matches!(id.kind, BlockType::Picture | BlockType::Figure | BlockType::Table);
             if !is_picture || covered <= self.full_page_block_intersection_threshold {

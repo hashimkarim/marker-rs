@@ -5,9 +5,11 @@ pub mod click;
 pub mod config;
 mod fields;
 pub mod options;
+mod pool;
 pub mod server;
 pub mod single;
 mod viewer;
+mod worker;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -47,8 +49,18 @@ pub(crate) fn keep_memory() {
     }
 }
 
-/// Runs a command to its end and stops what it started.
+/// Runs a command to its end and stops what it started, or does the part of a
+/// worker if this process is one.
 pub fn run(command: fn() -> Command, action: fn(Option<String>, Values) -> Result<()>) -> ExitCode {
+    if let Some(kind) = worker::kind() {
+        return match if kind == "batch" { batch::work() } else { server::work() } {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                marker::log::error(&format!("Worker stopped: {e}"));
+                ExitCode::FAILURE
+            }
+        };
+    }
     keep_memory();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |word: &str| args.iter().any(|a| a == word);
@@ -100,7 +112,7 @@ pub fn print(text: &str) {
 /// it.
 fn stop_on_signal() {
     let set = ctrlc::set_handler(|| {
-        batch::stop_workers();
+        worker::stop_all();
         surya::shut_down();
         for folder in TEMPORARY.lock().unwrap_or_else(PoisonError::into_inner).iter() {
             let _ = std::fs::remove_dir_all(folder);

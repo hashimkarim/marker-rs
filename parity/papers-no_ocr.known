@@ -1,0 +1,2 @@
+ddpm-2006.11239v2.json: Python stops, "Table" object has no field "has_continuation"; see "Tables that are texts" in docs/PORT.md
+gan-1406.2661v1.json: Python stops, "Table" object has no field "has_continuation"; see "Tables that are texts" in docs/PORT.md

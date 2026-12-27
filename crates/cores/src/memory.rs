@@ -17,7 +17,75 @@ const LARGE: usize = 64 << 20;
 /// what the system has available, or what is left of its control group's limit
 /// (as in a container) if that is less.
 pub fn available() -> u64 {
-    system().unwrap_or(UNKNOWN).min(group(Path::new("/")).unwrap_or(u64::MAX))
+    system().unwrap_or(UNKNOWN).min(group(Path::new("/"), 0).unwrap_or(u64::MAX)).min(own())
+}
+
+/// What is left of this process's own limit, see [`limit`].
+fn own() -> u64 {
+    #[cfg(target_os = "linux")]
+    {
+        let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+        // SAFETY: fills the structure.
+        let is_known = unsafe { libc::getrlimit(libc::RLIMIT_DATA, &mut limit) } == 0;
+        if is_known && limit.rlim_cur != libc::RLIM_INFINITY {
+            return limit.rlim_cur.saturating_sub(used_by(std::process::id()).unwrap_or(0));
+        }
+    }
+    u64::MAX
+}
+
+/// The memory that a process has asked for, as [`limit`] counts it. `None` where
+/// the system does not tell.
+pub fn used_by(process: u32) -> Option<u64> {
+    field(&std::fs::read_to_string(format!("/proc/{process}/status")).ok()?, "VmData:")
+}
+
+/// Limits the memory of a child process. When it is used up, a request for more
+/// fails, which ends a Rust program. False where there is no such limit: only
+/// Linux counts all memory of a process for it.
+pub fn limit(process: u32, bytes: u64) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        let (mut old, id) = (libc::rlimit { rlim_cur: 0, rlim_max: 0 }, process as libc::pid_t);
+        // SAFETY: reads one structure and fills the other.
+        unsafe {
+            if libc::prlimit(id, libc::RLIMIT_DATA, std::ptr::null(), &mut old) != 0 {
+                return false;
+            }
+            // The upper bound stays, so that the limit can be raised again.
+            let new = libc::rlimit { rlim_cur: bytes.min(old.rlim_max), rlim_max: old.rlim_max };
+            libc::prlimit(id, libc::RLIMIT_DATA, &new, std::ptr::null_mut()) == 0
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (process, bytes);
+        false
+    }
+}
+
+/// The same with what fits into the swap space: more than this cannot be had.
+fn most() -> u64 {
+    let swap = swap();
+    system().unwrap_or(UNKNOWN).saturating_add(swap).min(group(Path::new("/"), swap).unwrap_or(u64::MAX)).min(own())
+}
+
+#[cfg(target_os = "macos")]
+fn swap() -> u64 {
+    // It grows as long as there is room on the disk.
+    u64::MAX
+}
+
+#[cfg(not(target_os = "macos"))]
+fn swap() -> u64 {
+    std::fs::read_to_string("/proc/meminfo").ok().and_then(|info| field(&info, "SwapFree:")).unwrap_or(0)
+}
+
+/// A number of `/proc/meminfo`, in bytes.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+fn field(info: &str, name: &str) -> Option<u64> {
+    let value = info.lines().find_map(|l| l.strip_prefix(name))?;
+    value.split_whitespace().next()?.parse::<u64>().ok().map(|kb| kb * 1024)
 }
 
 #[cfg(target_os = "macos")]
@@ -35,20 +103,17 @@ fn system() -> Option<u64> {
 /// `MemAvailable` of `/proc/meminfo`. Kernels before 3.14 do not have it.
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 fn available_in(info: &str) -> Option<u64> {
-    let line = |name: &str| {
-        let value = info.lines().find_map(|l| l.strip_prefix(name))?;
-        value.split_whitespace().next()?.parse::<u64>().ok().map(|kb| kb * 1024)
-    };
-    line("MemAvailable:").or_else(|| Some(line("MemFree:")? + line("Cached:")?))
+    field(info, "MemAvailable:").or_else(|| Some(field(info, "MemFree:")? + field(info, "Cached:")?))
 }
 
 fn number(path: PathBuf) -> Option<u64> {
     std::fs::read_to_string(path).ok()?.trim().parse().ok()
 }
 
-/// What is left of the limits of the control groups that this process is in.
+/// What is left of the limits of the control groups that this process is in,
+/// with up to `swap` bytes of swap space as far as the groups may use it.
 /// `root` is `/`, or a copy of the files in tests.
-fn group(root: &Path) -> Option<u64> {
+fn group(root: &Path, swap: u64) -> Option<u64> {
     let groups = std::fs::read_to_string(root.join("proc/self/cgroup")).ok()?;
     let mut left: Option<u64> = None;
     for line in groups.lines() {
@@ -73,18 +138,28 @@ fn group(root: &Path) -> Option<u64> {
             let stat = std::fs::read_to_string(folder.join("memory.stat")).unwrap_or_default();
             let kept = stat.lines().find_map(|l| l.strip_prefix(cache)?.trim().parse().ok()).unwrap_or(0);
             let free = limit.saturating_sub(used.saturating_sub(kept));
+            // Version 1 counts memory and swap space together.
+            let swap = if controllers.is_empty() {
+                let limit = number(folder.join("memory.swap.max")).unwrap_or(u64::MAX);
+                limit.saturating_sub(number(folder.join("memory.swap.current")).unwrap_or(0)).min(swap)
+            } else {
+                let both = |name| number(folder.join(format!("memory.memsw.{name}_in_bytes")));
+                let left = both("limit").zip(both("usage")).map(|(limit, used)| limit.saturating_sub(used));
+                left.map_or(swap, |left| left.saturating_sub(limit.saturating_sub(used)).min(swap))
+            };
+            let free = free.saturating_add(swap);
             left = Some(left.map_or(free, |l| l.min(free)));
         }
     }
     left
 }
 
-/// Checks that there is room for `bytes`, and for the copies that work on them
-/// makes.
+/// Checks that there is room for `bytes`, with what can be swapped out. No more
+/// than what is needed for sure may be asked for: Python does not check, and
+/// what it converts has to be converted here.
 pub fn check(bytes: usize) -> Result<(), String> {
-    const COPIES: u64 = 3;
-    let free = available();
-    if (bytes as u64).saturating_mul(COPIES) > free {
+    let free = most();
+    if bytes as u64 > free {
         return Err(format!("not enough memory: {bytes} bytes for one buffer, {free} bytes are available"));
     }
     Ok(())
@@ -143,9 +218,13 @@ mod tests {
                 ("sys/fs/cgroup/a/memory.max", "1000\n"),
                 ("sys/fs/cgroup/a/memory.current", "700\n"),
                 ("sys/fs/cgroup/a/memory.stat", "anon 5\ninactive_file 200\n"),
+                ("sys/fs/cgroup/a/memory.swap.max", "90\n"),
+                ("sys/fs/cgroup/a/memory.swap.current", "20\n"),
             ],
         );
-        assert_eq!(group(&root), Some(500));
+        assert_eq!(group(&root, 0), Some(500));
+        assert_eq!(group(&root, 50), Some(550));
+        assert_eq!(group(&root, 1000), Some(570));
         std::fs::remove_dir_all(root).unwrap();
         // Version 1 in a container: the path is that of the host.
         let root = files(
@@ -154,11 +233,15 @@ mod tests {
                 ("proc/self/cgroup", "7:cpu:/x\n4:memory:/docker/abc\n0::/\n"),
                 ("sys/fs/cgroup/memory/memory.limit_in_bytes", "2000\n"),
                 ("sys/fs/cgroup/memory/memory.usage_in_bytes", "1500\n"),
+                ("sys/fs/cgroup/memory/memory.memsw.limit_in_bytes", "2600\n"),
+                ("sys/fs/cgroup/memory/memory.memsw.usage_in_bytes", "1700\n"),
             ],
         );
-        assert_eq!(group(&root), Some(500));
+        assert_eq!(group(&root, 0), Some(500));
+        assert_eq!(group(&root, 100), Some(600));
+        assert_eq!(group(&root, 1000), Some(900));
         std::fs::remove_dir_all(root).unwrap();
-        assert_eq!(group(&files("none", &[("proc/self/cgroup", "0::/\n")])), None);
+        assert_eq!(group(&files("none", &[("proc/self/cgroup", "0::/\n")]), 0), None);
     }
 
     #[test]

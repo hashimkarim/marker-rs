@@ -78,6 +78,10 @@ server|server.sh
 backends|$PY $here/backends.py
 hostile|hostile.sh
 exits|exits.sh
+heavy|heavy.sh
+memory|$PY $here/memory.py
+no_ocr-papers|env KNOWN=$here/papers-no_ocr.known stage.sh no_ocr papers
+fast-papers|stage.sh fast papers
 END
 }
 run() { # name command

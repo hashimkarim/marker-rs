@@ -33,6 +33,17 @@ pub struct Image<T> {
 pub type Gray = Image<u8>;
 pub type Rgb = Image<[u8; 3]>;
 
+impl<const N: usize> Image<[u8; N]>
+where
+    [u8; N]: bytemuck::Pod,
+{
+    /// The image whose samples are `data`, which is not copied.
+    pub fn from_bytes(w: usize, h: usize, data: Vec<u8>) -> Self {
+        let data = bytemuck::allocation::try_cast_vec(data).unwrap_or_else(|(_, data)| data.as_chunks().0.to_vec());
+        Image::from_vec(w, h, data)
+    }
+}
+
 impl<T: Copy> Image<T> {
     pub fn new(w: usize, h: usize, value: T) -> Self {
         Image { w, h, data: vec![value; w * h] }

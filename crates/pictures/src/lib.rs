@@ -60,15 +60,19 @@ pub(crate) const MOST_PIXELS: usize = 2 * 200_000_000;
 /// Refuses a picture that is too large, before anything is made for its pixels:
 /// from the size where Pillow stops, or when there is no memory for it.
 pub(crate) fn check_size(w: usize, h: usize) -> Result<()> {
-    /// More than any mode here needs, with what decoders keep.
-    const PIXEL: usize = 8;
+    // Whatever its mode, its page has three bytes for each pixel.
+    check_need(w, h, 3)
+}
+
+/// [`check_size`] for a decoder that is known to need more bytes for a pixel.
+pub(crate) fn check_need(w: usize, h: usize, bytes: usize) -> Result<()> {
     let pixels = w.saturating_mul(h);
     if pixels > MOST_PIXELS {
         return broken(format!(
             "Image size ({pixels} pixels) exceeds limit of {MOST_PIXELS} pixels, could be decompression bomb DOS attack."
         ));
     }
-    cores::memory::check(pixels * PIXEL).map_err(Error::Broken)
+    cores::memory::check(pixels * bytes).map_err(Error::Broken)
 }
 
 /// Pixels in one of Pillow's modes, named in brackets.
@@ -118,6 +122,14 @@ pub(crate) fn map<A: Copy, B>(image: &Image<A>, f: impl Fn(A) -> B) -> Image<B> 
     Image { w: image.w, h: image.h, data: image.data.iter().map(|&p| f(p)).collect() }
 }
 
+/// The pixels of a `w` by `h` picture. Growing the buffer instead would take
+/// three times its memory.
+pub(crate) fn gather<T>(w: usize, h: usize, pixels: impl Iterator<Item = T>) -> Vec<T> {
+    let mut out = Vec::with_capacity(w * h);
+    out.extend(pixels);
+    out
+}
+
 /// Pillow's `MULDIV255`: `a * b / 255`, rounded.
 pub(crate) fn muldiv255(a: u8, b: u8) -> u8 {
     let t = u32::from(a) * u32::from(b) + 128;
@@ -145,10 +157,7 @@ impl Pixels {
             Pixels::Indexed(i, table) => map(i, |v| table.get(usize::from(v)).copied().unwrap_or([0; 3])),
             Pixels::Rgb(i) => i.clone(),
             Pixels::Rgba(i) => map(i, |[r, g, b, _]| [r, g, b]),
-            Pixels::Cmyk(i) => map(i, |[c, m, y, k]| {
-                let white = 255 - k;
-                [c, m, y].map(|ink| white - muldiv255(ink, white))
-            }),
+            Pixels::Cmyk(i) => map(i, cmyk_to_rgb),
             Pixels::YCbCr(i) => map(i, ycbcr_to_rgb),
             Pixels::Lab(i) => lab_to_rgb(i),
             Pixels::Gray16(i) => map(i, |v| [v.min(255) as u8; 3]),
@@ -157,10 +166,36 @@ impl Pixels {
         }
     }
 
+    /// [`Pixels::to_rgb`] with little more memory than the pixels have.
+    pub fn into_rgb(self) -> Rgb {
+        fn shorten(image: Image<[u8; 4]>, f: impl Fn([u8; 4]) -> [u8; 3]) -> Rgb {
+            let (w, h) = (image.w, image.h);
+            let mut data = image.data.into_flattened();
+            for i in 0..w * h {
+                let pixel = f([data[4 * i], data[4 * i + 1], data[4 * i + 2], data[4 * i + 3]]);
+                data[3 * i..3 * i + 3].copy_from_slice(&pixel);
+            }
+            data.truncate(3 * w * h);
+            data.shrink_to_fit();
+            Rgb::from_bytes(w, h, data)
+        }
+        match self {
+            Pixels::Rgb(i) => i,
+            Pixels::Rgba(i) => shorten(i, |[r, g, b, _]| [r, g, b]),
+            Pixels::Cmyk(i) => shorten(i, cmyk_to_rgb),
+            other => other.to_rgb(),
+        }
+    }
+
     /// `image.resize((w, h), Image.LANCZOS)`
     pub fn resize(&self, w: usize, h: usize) -> Pixels {
         resize::resize(self, w, h)
     }
+}
+
+fn cmyk_to_rgb([c, m, y, k]: [u8; 4]) -> [u8; 3] {
+    let white = 255 - k;
+    [c, m, y].map(|ink| white - muldiv255(ink, white))
 }
 
 /// Through Little CMS and its own profiles, as Pillow does it.

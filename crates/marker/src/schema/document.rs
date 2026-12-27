@@ -66,7 +66,7 @@ impl Document {
     pub fn previous_block(&self, id: BlockId) -> Option<BlockId> {
         let i = self.page_index(id.page);
         let previous = self.pages[i].previous_block(id);
-        previous.or_else(|| self.pages[i.checked_sub(1)?].structure().last().copied())
+        previous.or_else(|| self.pages[i.checked_sub(1)?].structure_blocks().last().map(|b| b.id))
     }
 
     /// The blocks of the given types below `id`, in reading order; `None`
@@ -151,7 +151,7 @@ impl Document {
         }
         let provider = self.provider.as_ref().ok_or("the page has no image")?;
         let new = provider.images(&[page.number()], dpi)?.remove(0);
-        Ok(image.get_or_init(|| Arc::new(new)).clone())
+        Ok(image.get_or_init(|| new).clone())
     }
 
     /// The part of the page image a block covers. `expansion` grows it by a

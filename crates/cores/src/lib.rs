@@ -43,7 +43,8 @@ pub fn allowed() -> usize {
     let usable = available_parallelism().map_or(1, usize::from);
     let cores = match SHARE.load(Ordering::Relaxed) {
         0 => physical().map_or(usable, |p| p.min(usable)),
-        share => share.min(usable),
+        // Whoever gave it has thought of the memory.
+        share => return share.min(usable),
     };
     static MEMORY: OnceLock<u64> = OnceLock::new();
     cores.min((MEMORY.get_or_init(memory::available) / PAGE_MEMORY) as usize).max(1)

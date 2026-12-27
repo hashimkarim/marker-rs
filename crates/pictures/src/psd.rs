@@ -85,7 +85,7 @@ pub fn open(data: &[u8]) -> Result<Picture> {
         0 if bits == 1 => {
             // Bitmaps are stored as ink.
             let bits = planes[0].chunks(stride).flat_map(|row| unpack(row, 1, w));
-            Pixels::Bits(Image::from_vec(w, h, bits.map(|v| v * 255).collect()))
+            Pixels::Bits(Image::from_vec(w, h, crate::gather(w, h, bits.map(|v| v * 255))))
         }
         2 if table.len() == 768 => {
             Pixels::Indexed(one(), (0..256).map(|i| [table[i], table[256 + i], table[512 + i]]).collect())

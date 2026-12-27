@@ -1,12 +1,11 @@
 //! `marker`: converts a folder of files, several at a time in processes of
 //! their own.
 
-use std::io::{BufRead, BufReader, IsTerminal, Write};
+use std::io::{BufRead, IsTerminal};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Mutex, PoisonError, mpsc};
+use std::sync::mpsc;
 use std::time::Instant;
 
 use marker::ocr::Models;
@@ -15,20 +14,7 @@ use serde_json::{Value, json};
 
 use crate::click::UsageError;
 use crate::config::{Values, base_name, converter, is_set, needs, output_folder, text};
-
-/// Marks a process as a worker, which gets its files on standard input. The
-/// value is the number of cores it may use.
-const WORKER: &str = "MARKER_BATCH_WORKER";
-
-/// The workers that run now.
-static WORKERS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
-
-pub fn stop_workers() {
-    for &id in WORKERS.lock().unwrap_or_else(PoisonError::into_inner).iter() {
-        // SAFETY: the process is a child that nobody has waited for yet.
-        unsafe { libc::kill(id as libc::pid_t, libc::SIGTERM) };
-    }
-}
+use crate::pool::{Plan, Pool};
 
 /// The files to convert, sorted by name in each folder.
 fn discover(path: &Path, recursive: bool) -> Result<Vec<PathBuf>> {
@@ -73,121 +59,73 @@ enum Status {
 }
 
 /// Converts one file and writes its output.
-fn convert(file: &Path, base: Option<&Path>, values: &Values, models: &Rc<Models>) -> Status {
-    let run = || -> Result<Status> {
-        let (folder, name) = (output_folder(values, file, base)?, base_name(file));
-        if is_set(values, "skip_existing") && output::exists(&folder, &name) {
-            return Ok(Status::Skipped);
-        }
-        let says = is_set(values, "debug_print");
-        if says {
-            log::debug(&format!("Converting {}", file.display()));
-        }
-        let converter = converter(values, models.clone(), |config| {
-            config.insert("pdftext_workers".into(), json!(1));
-        })?;
-        let mut document = converter.build(file, |_, _| {})?;
-        output::save(&converter.render(&mut document)?, &folder, &name)?;
-        let pages = document.pages.len();
-        if says {
-            log::debug(&format!("Converted {} ({pages} pages)", file.display()));
-        }
-        Ok(Status::Converted(pages))
-    };
-    run().unwrap_or_else(|e| {
-        log::error(&format!("Error converting {}: {e}", file.display()));
-        Status::Failed
-    })
+fn convert(file: &Path, base: Option<&Path>, values: &Values, models: &Rc<Models>) -> Result<Status> {
+    let (folder, name) = (output_folder(values, file, base)?, base_name(file));
+    if is_set(values, "skip_existing") && output::exists(&folder, &name) {
+        return Ok(Status::Skipped);
+    }
+    let says = is_set(values, "debug_print");
+    if says {
+        log::debug(&format!("Converting {}", file.display()));
+    }
+    let converter = converter(values, models.clone(), |config| {
+        config.insert("pdftext_workers".into(), json!(1));
+    })?;
+    let mut document = converter.build(file, |_, _| {})?;
+    output::save(&converter.render(&mut document)?, &folder, &name)?;
+    let pages = document.pages.len();
+    if says {
+        log::debug(&format!("Converted {} ({pages} pages)", file.display()));
+    }
+    Ok(Status::Converted(pages))
+}
+
+fn failed(file: &Path, e: &marker::Error) -> Status {
+    log::error(&format!("Error converting {}: {e}", file.display()));
+    Status::Failed
 }
 
 /// The part of a worker: the first line has the settings, each other one a
 /// file; each file is answered with a line.
-fn work() -> Result<()> {
+pub fn work() -> Result<()> {
     crate::keep_memory();
-    cores::limit(std::env::var(WORKER)?.parse()?);
     let mut lines = std::io::stdin().lock().lines();
     let job: Value = serde_json::from_str(&lines.next().ok_or("no settings")??)?;
+    cores::limit(job["cores"].as_u64().unwrap_or(1) as usize);
     let values = job["values"].as_object().ok_or("no settings")?;
     let base = job["base"].as_str().map(Path::new);
     let models = Rc::new(Models::new(None)?);
     for line in lines {
         let file: String = serde_json::from_str(&line?)?;
-        let answer = match convert(Path::new(&file), base, values, &models) {
-            Status::Converted(pages) => json!({"pages": pages}),
-            Status::Skipped => json!("skipped"),
-            Status::Failed => json!("error"),
-        };
-        println!("{answer}");
+        let run = || convert(Path::new(&file), base, values, &models);
+        let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run));
+        println!(
+            "{}",
+            match done.unwrap_or_else(|_| Err("the conversion crashed".into())) {
+                Ok(Status::Converted(pages)) => format!("C{pages}"),
+                Ok(_) => "S".into(),
+                Err(e) => format!("E{}", json!(e.to_string())),
+            }
+        );
     }
     Ok(())
 }
 
-/// A process that converts files one after another.
-struct Worker {
-    process: Child,
-    input: Option<ChildStdin>,
-    output: BufReader<ChildStdout>,
-    files: usize,
-}
-
-impl Worker {
-    fn start(job: &str, cores: usize) -> Result<Self> {
-        let mut command = Command::new(std::env::current_exe()?);
-        let mut process =
-            command.env(WORKER, cores.to_string()).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?;
-        WORKERS.lock().unwrap_or_else(PoisonError::into_inner).push(process.id());
-        let mut input = process.stdin.take().ok_or("no input")?;
-        let output = BufReader::new(process.stdout.take().ok_or("no output")?);
-        writeln!(input, "{job}")?;
-        Ok(Worker { process, input: Some(input), output, files: 0 })
-    }
-
-    fn convert(&mut self, file: &Path) -> Result<Status> {
-        self.files += 1;
-        let input = self.input.as_mut().ok_or("no input")?;
-        writeln!(input, "{}", json!(file))?;
-        let mut line = String::new();
-        self.output.read_line(&mut line)?;
-        if line.is_empty() {
-            let end = self.process.wait()?;
-            return Err(format!("the worker process ended ({end})").into());
-        }
-        let answer: Value = serde_json::from_str(&line)?;
-        Ok(match answer["pages"].as_u64() {
-            Some(pages) => Status::Converted(pages as usize),
-            None if answer == "skipped" => Status::Skipped,
-            None => Status::Failed,
-        })
-    }
-}
-
-impl Drop for Worker {
-    fn drop(&mut self) {
-        drop(self.input.take());
-        let id = self.process.id();
-        WORKERS.lock().unwrap_or_else(PoisonError::into_inner).retain(|w| *w != id);
-        let _ = self.process.wait();
+/// Has a worker convert a file.
+fn send(pool: &Pool, file: &Path) -> Result<Status> {
+    let answer = pool.ask(&json!(file).to_string())?;
+    match answer.split_at_checked(1).ok_or("a worker gave no answer")? {
+        ("C", pages) => Ok(Status::Converted(pages.parse()?)),
+        ("S", _) => Ok(Status::Skipped),
+        (_, message) => Err(serde_json::from_str::<String>(message)?.into()),
     }
 }
 
 /// Converts files until none is left. A worker that crashes only fails the
 /// file it had.
-fn drive(job: &str, cores: usize, files: &[PathBuf], next: &AtomicUsize, most: usize, done: &mpsc::Sender<Status>) {
-    let mut worker: Option<Worker> = None;
+fn drive(pool: &Pool, files: &[PathBuf], next: &AtomicUsize, done: &mpsc::Sender<Status>) {
     while let Some(file) = files.get(next.fetch_add(1, Ordering::Relaxed)) {
-        worker.take_if(|w| w.files >= most);
-        let mut run = || {
-            if worker.is_none() {
-                worker = Some(Worker::start(job, cores)?);
-            }
-            worker.as_mut().ok_or("no worker")?.convert(file)
-        };
-        let status = run().unwrap_or_else(|e| {
-            log::error(&format!("Error converting {}: {e}", file.display()));
-            worker = None;
-            Status::Failed
-        });
-        let _ = done.send(status);
+        let _ = done.send(send(pool, file).unwrap_or_else(|e| failed(file, &e)));
     }
 }
 
@@ -318,17 +256,20 @@ pub fn run(folder: Option<String>, mut values: Values) -> Result<()> {
     // worker gets a process, too, unless that was refused.
     if is_alone || files.len() == 1 {
         let models = Rc::new(Models::new(None)?);
-        files.iter().for_each(|file| tally.add(convert(file, base, &values, &models)));
+        files.iter().for_each(|file| {
+            tally.add(convert(file, base, &values, &models).unwrap_or_else(|e| failed(file, &e)));
+        });
     } else {
-        let job = json!({"values": values, "base": base}).to_string();
         let cores = (cores::allowed() / workers).max(1);
-        let next = AtomicUsize::new(0);
+        let job = json!({"values": values, "base": base, "cores": cores}).to_string();
+        let plan = Plan { kind: "batch", first: Some(job), most: workers, idle: workers, most_documents: most };
+        let (pool, next) = (Pool::new(plan), AtomicUsize::new(0));
         let (sender, done) = mpsc::channel();
         std::thread::scope(|scope| {
             for sender in std::iter::repeat_n(sender, workers) {
                 scope.spawn(|| {
                     let sender = sender;
-                    drive(&job, cores, &files, &next, most, &sender);
+                    drive(&pool, &files, &next, &sender);
                 });
             }
             done.iter().for_each(|status| tally.add(status));
@@ -348,18 +289,4 @@ pub fn run(folder: Option<String>, mut values: Values) -> Result<()> {
     }
     crate::print(&(summary + "\n"));
     Ok(())
-}
-
-/// The command, or the part of a worker if this process is one.
-pub fn main() -> std::process::ExitCode {
-    if std::env::var_os(WORKER).is_none() {
-        return crate::run(crate::options::marker, run);
-    }
-    match work() {
-        Ok(()) => std::process::ExitCode::SUCCESS,
-        Err(e) => {
-            log::error(&format!("Worker stopped: {e}"));
-            std::process::ExitCode::FAILURE
-        }
-    }
 }

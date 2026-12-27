@@ -136,8 +136,9 @@ impl Dom {
         // Formatting elements that are not closed come again in each paragraph,
         // so a small page can have very many nodes.
         if self.nodes.len() == self.nodes.capacity() {
-            // With the new list there is the old one, and each node has parts.
-            crate::fits(4 * self.nodes.len(), size_of::<Node>());
+            // Python's tree takes about 700 bytes for each element, and the
+            // styles and boxes take more, here too.
+            crate::fits(self.nodes.len(), 700);
         }
         self.nodes.push(Node { kind, parent: None, children: Vec::new() });
         self.nodes.len() - 1

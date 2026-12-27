@@ -148,10 +148,10 @@ impl Bitmap {
                 if rest.len() < stride * (h - 1) + last {
                     return broken("image file is truncated");
                 }
-                (0..h).flat_map(|y| unpack(&rest[turn(y) * stride..], self.bits, w)).collect()
+                crate::gather(w, h, (0..h).flat_map(|y| unpack(&rest[turn(y) * stride..], self.bits, w)))
             } else {
                 let rows = run_lengths(rest, w, h, self.compression == RLE4, self.offset)?;
-                (0..h).flat_map(|y| rows[turn(y) * w..][..w].iter().copied()).collect()
+                crate::gather(w, h, (0..h).flat_map(|y| rows[turn(y) * w..][..w].iter().copied()))
             };
             let image = Gray::from_vec(w, h, indexes);
             // A black-to-white table is dropped, whatever the depth: Pillow
@@ -180,13 +180,13 @@ impl Bitmap {
         };
         let all = (0..h).flat_map(|y| (0..w).map(move |x| (x, y)));
         Ok(if self.masks[3] != 0 {
-            Pixels::Rgba(Image::from_vec(w, h, all.map(|(x, y)| at(x, y)).collect()))
+            Pixels::Rgba(Image::from_vec(w, h, crate::gather(w, h, all.map(|(x, y)| at(x, y)))))
         } else {
             let rgb = |(x, y)| {
                 let [r, g, b, _] = at(x, y);
                 [r, g, b]
             };
-            Pixels::Rgb(Image::from_vec(w, h, all.map(rgb).collect()))
+            Pixels::Rgb(Image::from_vec(w, h, crate::gather(w, h, all.map(rgb))))
         })
     }
 }

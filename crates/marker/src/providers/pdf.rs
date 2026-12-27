@@ -260,7 +260,7 @@ impl Provider for PdfFile {
         &self.page_range
     }
 
-    fn images(&self, pages: &[usize], dpi: f64) -> Result<Vec<Rgb>> {
+    fn images(&self, pages: &[usize], dpi: f64) -> Result<Vec<Arc<Rgb>>> {
         let render = |doc: &Document, i: usize| {
             let mut page = doc.page(pages[i])?;
             if self.settings.flatten_pdf {
@@ -268,7 +268,7 @@ impl Provider for PdfFile {
                 page = doc.page(pages[i])?;
             }
             let bitmap = page.render(dpi / 72.0, false)?;
-            Ok(Rgb::from_vec(bitmap.width, bitmap.height, bitmap.rgb.as_chunks::<3>().0.to_vec()))
+            Ok(Arc::new(Rgb::from_bytes(bitmap.width, bitmap.height, bitmap.rgb)))
         };
         cores::each(pages.len(), 2, |_| open(&self.path, self.settings.flatten_pdf), render)
     }

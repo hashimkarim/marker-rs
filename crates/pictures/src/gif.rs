@@ -94,16 +94,23 @@ pub fn open(data: &[u8]) -> Result<Picture> {
     }
     crate::check_size(w, h)?;
     let indexes = decode(&frame)?;
-    let mut image = Gray::new(w, h, frame.transparent.unwrap_or(0));
-    for (i, row) in indexes.chunks(frame.w.max(1)).enumerate() {
-        let y = if frame.is_interlaced { interlaced(i, frame.h) } else { i };
-        image.row_mut(frame.y + y)[frame.x..frame.x + frame.w].copy_from_slice(row);
-    }
+    let is_whole = !frame.is_interlaced && (frame.w, frame.h) == (w, h);
+    let image = if is_whole { Gray::from_vec(w, h, indexes) } else { placed(&frame, &indexes, w, h) };
     let pixels = match frame.table.unwrap_or(global) {
         Some(table) => Pixels::Indexed(image, table),
         None => Pixels::Gray(image),
     };
     Ok(Picture { pixels, frames })
+}
+
+/// A frame that covers a part of the picture, or has its rows in another order.
+fn placed(frame: &Frame, indexes: &[u8], w: usize, h: usize) -> Gray {
+    let mut image = Gray::new(w, h, frame.transparent.unwrap_or(0));
+    for (i, row) in indexes.chunks(frame.w.max(1)).enumerate() {
+        let y = if frame.is_interlaced { interlaced(i, frame.h) } else { i };
+        image.row_mut(frame.y + y)[frame.x..frame.x + frame.w].copy_from_slice(row);
+    }
+    image
 }
 
 /// The place of the `i`th stored row of an interlaced picture.

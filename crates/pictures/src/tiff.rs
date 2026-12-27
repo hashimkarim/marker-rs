@@ -284,6 +284,14 @@ impl<'a> Page<'a> {
         let in_plane = self.samples / planes;
         let stride = |w: usize| (w * in_plane * self.bits).div_ceil(8);
         let (across, down) = (self.w.div_ceil(part_w), self.h.div_ceil(part_h));
+        if planes * across * down == 1 && part_w == self.w && offsets.len() == 1 {
+            // Uncopied, as large scans are often one strip.
+            let rest = self.data.get(offsets[0] as usize..).unwrap_or(&[]);
+            let size = sizes.first().map_or(rest.len(), |s| *s as usize);
+            let mut whole = self.part(&rest[..size.min(rest.len())], part_w, part_h, in_plane)?;
+            whole.truncate(stride(self.w) * self.h);
+            return Ok(whole);
+        }
         let mut out = vec![vec![0u8; stride(self.w) * self.h]; planes];
         for (i, &offset) in offsets.iter().enumerate().take(planes * across * down) {
             let (plane, i) = (i / (across * down), i % (across * down));
@@ -352,7 +360,7 @@ impl<'a> Page<'a> {
                 out
             }
             8 | 32946 => {
-                let mut out = Vec::new();
+                let mut out = Vec::with_capacity(stored);
                 let read = flate2::read::ZlibDecoder::new(&raw[..]).take(stored as u64).read_to_end(&mut out);
                 if read.is_err() && out.len() < stored {
                     return broken("decoder error -2");
@@ -476,7 +484,21 @@ impl<'a> Page<'a> {
 
     fn pixels(&self) -> Result<Pixels> {
         let (w, h) = (self.w, self.h);
-        let bytes = self.samples()?;
+        let mut bytes = self.samples()?;
+        if self.bits == 8 {
+            // The usual colours need no second buffer.
+            match (self.photometric, self.samples) {
+                (0, 1) => bytes.iter_mut().for_each(|v| *v = 255 - *v),
+                (1, 1) => {}
+                (2, 3) => return Ok(Pixels::Rgb(Image::from_bytes(w, h, bytes))),
+                (6, 3) if self.is_ycbcr() => return Ok(Pixels::Rgb(Image::from_bytes(w, h, bytes))),
+                (5, 4) => return Ok(Pixels::Cmyk(Image::from_bytes(w, h, bytes))),
+                _ => {}
+            }
+            if self.photometric < 2 && self.samples == 1 {
+                return Ok(Pixels::Gray(Image::from_vec(w, h, bytes)));
+            }
+        }
         let is_big = self.is_big_endian;
         let stride = (w * self.samples * self.bits).div_ceil(8);
         // 16-bit samples count by their high byte.
@@ -485,8 +507,9 @@ impl<'a> Page<'a> {
         fn image<const N: usize>(w: usize, h: usize, at: impl Fn(usize, usize) -> u8) -> Image<[u8; N]> {
             Image::from_vec(w, h, (0..w * h).map(|i| std::array::from_fn(|part| at(i, part))).collect())
         }
-        let small = || -> Vec<u8> {
-            bytes.chunks(stride).flat_map(|row| unpack(row, self.bits as u32, w).collect::<Vec<_>>()).collect()
+        let small = |level: &dyn Fn(u8) -> u8| {
+            let rows = bytes.chunks(stride).flat_map(|row| unpack(row, self.bits as u32, w));
+            crate::gather(w, h, rows.map(level))
         };
         let order = |i: usize, len: usize| if is_big { i } else { len - 1 - i };
         let words = || bytes.as_chunks::<2>().0.iter().map(|b| u16::from_be_bytes([b[order(0, 2)], b[order(1, 2)]]));
@@ -498,7 +521,7 @@ impl<'a> Page<'a> {
             (photometric @ (0 | 1), bits @ (1 | 2 | 4 | 8), 1) => {
                 let full = (255 / ((1u32 << bits) - 1)) as u8;
                 let level = |v: u8| if photometric == 0 { 255 - v * full } else { v * full };
-                let values = Image::from_vec(w, h, small().into_iter().map(level).collect());
+                let values = Image::from_vec(w, h, small(&level));
                 if bits == 1 { Pixels::Bits(values) } else { Pixels::Gray(values) }
             }
             (6, _, 1) => Pixels::Gray(Image::from_vec(w, h, bytes)),
@@ -515,7 +538,7 @@ impl<'a> Page<'a> {
                     };
                     (0..w).map(one).collect()
                 };
-                Pixels::Gray16(Image::from_vec(w, h, bytes.chunks(stride).flat_map(row).collect()))
+                Pixels::Gray16(Image::from_vec(w, h, crate::gather(w, h, bytes.chunks(stride).flat_map(row))))
             }
             (_, 16, 1) if self.format == 2 => {
                 Pixels::Int(Image::from_vec(w, h, words().map(|v| i32::from(v as i16)).collect()))
@@ -538,7 +561,7 @@ impl<'a> Page<'a> {
             },
             (3, _, 2) if self.extra[0] == 2 => return broken("image has wrong mode"),
             (3, _, samples) => {
-                let values = if samples == 2 { image::<1>(w, h, pixel).data.concat() } else { small() };
+                let values = if samples == 2 { image::<1>(w, h, pixel).data.concat() } else { small(&|v| v) };
                 let colors = self.values(COLORS);
                 let count = colors.len() / 3;
                 let level = |i: usize| (colors[i] / 256.0) as u8;

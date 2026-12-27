@@ -407,6 +407,9 @@ checksum = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
 [[package]]
 name = "cores"
 version = "2.2.1"
+dependencies = [
+ "libc",
+]
 
 [[package]]
 name = "crc32fast"
@@ -898,6 +901,7 @@ dependencies = [
 name = "imgops"
 version = "2.2.1"
 dependencies = [
+ "bytemuck",
  "libwebp-sys",
 ]
 

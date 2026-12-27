@@ -148,22 +148,27 @@ unsafe extern "C" fn seek(at: i64, source: *mut c_void) -> i32 {
     i32::from(source.at <= source.data.len())
 }
 
-/// A decoded component: its samples, brought to 8 bits, or 16 for `Gray16`.
-struct Part {
+/// A decoded component.
+struct Part<T> {
     w: usize,
     h: usize,
     dx: usize,
     dy: usize,
-    bits: u32,
-    data: Vec<i32>,
+    data: Vec<T>,
 }
 
-struct Decoded {
-    parts: Vec<Part>,
+struct Decoded<T> {
+    parts: Vec<Part<T>>,
     is_ycc: bool,
 }
 
-fn decode(data: &[u8], is_boxed: bool, has_table: bool) -> Option<Decoded> {
+/// `sample` brings a sample with so many bits to what is wanted.
+fn decode<T: Copy + Default>(
+    data: &[u8],
+    is_boxed: bool,
+    has_table: bool,
+    sample: impl Fn(i32, u32) -> T,
+) -> Option<Decoded<T>> {
     let mut source = Reader::big(data);
     // SAFETY: every pointer comes from the library and is checked, and freed
     // once below; `source` outlives the stream. Component data has `w * h`
@@ -194,19 +199,24 @@ fn decode(data: &[u8], is_boxed: bool, has_table: bool) -> Option<Decoded> {
                 && sys::opj_read_header(stream, codec, &mut image) != 0
                 && sys::opj_decode(codec, stream, image) != 0
             {
-                let parts = std::slice::from_raw_parts((*image).comps, (*image).numcomps as usize);
-                let part = |c: &sys::opj_image_comp_t| {
+                let parts = std::slice::from_raw_parts_mut((*image).comps, (*image).numcomps as usize);
+                let part = |c: &mut sys::opj_image_comp_t| {
                     let (w, h) = (c.w as usize, c.h as usize);
                     let offset = if c.sgnd != 0 { 1 << (c.prec - 1) } else { 0 };
                     let data = if c.data.is_null() {
-                        vec![0; w * h]
+                        vec![T::default(); w * h]
                     } else {
-                        std::slice::from_raw_parts(c.data, w * h).iter().map(|v| v + offset).collect()
+                        let data = std::slice::from_raw_parts(c.data, w * h);
+                        let data = data.iter().map(|v| sample(v + offset, c.prec)).collect();
+                        // It is four times as large.
+                        sys::opj_image_data_free(c.data.cast());
+                        c.data = ptr::null_mut();
+                        data
                     };
-                    Part { w, h, dx: c.dx as usize, dy: c.dy as usize, bits: c.prec, data }
+                    Part { w, h, dx: c.dx as usize, dy: c.dy as usize, data }
                 };
                 out = Some(Decoded {
-                    parts: parts.iter().map(part).collect(),
+                    parts: parts.iter_mut().map(part).collect(),
                     is_ycc: (*image).color_space == sys::COLOR_SPACE::OPJ_CLRSPC_SYCC,
                 });
             }
@@ -231,61 +241,57 @@ pub fn open(data: &[u8]) -> Result<Picture> {
     if w == 0 || h == 0 {
         return Err(Error::Unknown);
     }
-    crate::check_size(w, h)?;
-    let Some(decoded) = decode(data, is_boxed, header.table.is_some()) else {
-        return broken("broken data stream when reading image file");
-    };
-    let parts = &decoded.parts;
-    if parts.is_empty() || parts[0].w != w || parts[0].h != h {
-        return broken("broken data stream when reading image file");
-    }
-    // Components may be stored smaller than the picture.
-    let value = |part: usize, x: usize, y: usize, bits: u32| {
-        let p = &parts[part];
-        let (x, y) = ((x / p.dx.max(1)).min(p.w - 1), (y / p.dy.max(1)).min(p.h - 1));
-        let v = p.data[y * p.w + x];
-        if p.bits > bits { v >> (p.bits - bits) } else { v << (bits - p.bits) }
-    };
-    let byte = |part: usize, x: usize, y: usize| value(part, x, y, 8) as u8;
-    let place = |i: usize| (i % w, i / w);
-    fn image<const N: usize>(w: usize, h: usize, f: impl Fn(usize) -> [u8; N]) -> Image<[u8; N]> {
-        Image::from_vec(w, h, (0..w * h).map(f).collect())
-    }
-    let all = |i: usize, part: usize| {
-        let (x, y) = place(i);
-        byte(part, x, y)
-    };
+    // OpenJPEG has 32 bits for each sample.
     let wanted = match header.mode {
         Mode::Gray | Mode::Gray16 => 1,
         Mode::GrayAlpha => 2,
         Mode::Rgb => 3,
         Mode::Rgba | Mode::Cmyk => 4,
     };
+    crate::check_need(w, h, 4 * wanted)?;
+    let scaled = |v: i32, from: u32, to: u32| if from > to { v >> (from - to) } else { v << (to - from) };
+    let has_table = header.table.is_some();
+    if header.mode == Mode::Gray16 {
+        let decoded = decode(data, is_boxed, has_table, |v, bits| scaled(v, bits, 16) as u16);
+        return match decoded.map(|mut d| d.parts.swap_remove(0)) {
+            Some(part) if part.w == w && part.h == h => {
+                Ok(Picture { pixels: Pixels::Gray16(Image::from_vec(w, h, part.data)), frames: 1 })
+            }
+            _ => broken("broken data stream when reading image file"),
+        };
+    }
+    // Numbers of colours are not scaled.
+    let sample = |v, bits| if has_table { v as u8 } else { scaled(v, bits, 8) as u8 };
+    let Some(mut decoded) = decode(data, is_boxed, has_table, sample) else {
+        return broken("broken data stream when reading image file");
+    };
+    let is_ycc = decoded.is_ycc;
+    let parts = &decoded.parts;
+    if parts.is_empty() || parts[0].w != w || parts[0].h != h {
+        return broken("broken data stream when reading image file");
+    }
+    // Components may be stored smaller than the picture.
+    fn image<const N: usize>(w: usize, h: usize, f: impl Fn(usize) -> [u8; N]) -> Image<[u8; N]> {
+        Image::from_vec(w, h, (0..w * h).map(f).collect())
+    }
+    let all = |i: usize, part: usize| {
+        let p = &parts[part];
+        let (x, y) = ((i % w / p.dx.max(1)).min(p.w - 1), (i / w / p.dy.max(1)).min(p.h - 1));
+        p.data[y * p.w + x]
+    };
     if parts.len() < wanted {
         return broken("broken data stream when reading image file");
     }
-    let rgb = |[y, cb, cr]: [u8; 3]| if decoded.is_ycc { crate::ycbcr_to_rgb([y, cb, cr]) } else { [y, cb, cr] };
+    let rgb = |[y, cb, cr]: [u8; 3]| if is_ycc { crate::ycbcr_to_rgb([y, cb, cr]) } else { [y, cb, cr] };
     let pixels = match header.mode {
         Mode::Gray => {
-            let one = Image::from_vec(
-                w,
-                h,
-                match &header.table {
-                    // Numbers of colours are not scaled.
-                    Some(_) => parts[0].data.iter().map(|v| *v as u8).collect(),
-                    None => (0..w * h).map(|i| all(i, 0)).collect(),
-                },
-            );
+            let one = Image::from_vec(w, h, decoded.parts.swap_remove(0).data);
             match header.table {
                 Some(table) => Pixels::Indexed(one, table),
                 None => Pixels::Gray(one),
             }
         }
-        Mode::Gray16 => Pixels::Gray16(Image::from_vec(
-            w,
-            h,
-            (0..w * h).map(|i| value(0, place(i).0, place(i).1, 16) as u16).collect(),
-        )),
+        Mode::Gray16 => unreachable!("returned above"),
         Mode::GrayAlpha => Pixels::GrayAlpha(image(w, h, |i| [all(i, 0), all(i, 1)])),
         Mode::Rgb => Pixels::Rgb(image(w, h, |i| rgb([all(i, 0), all(i, 1), all(i, 2)]))),
         Mode::Rgba => Pixels::Rgba(image(w, h, |i| {

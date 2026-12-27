@@ -70,7 +70,7 @@ impl Job for PageJob<'_> {
             }
         }
         let page = &document.pages[self.page];
-        let blocks: Vec<Value> = page.structure().iter().map(|id| block_json(document, *id)).collect();
+        let blocks: Vec<Value> = page.structure_ids().iter().map(|id| block_json(document, *id)).collect();
         let prompt = PROMPT.replace("{{page_json}}", &pyjson::dumps(&blocks.into(), None));
         let prompt = prompt.replace("{{format_tags}}", TAGS).replace("{{user_prompt}}", self.wish);
         let question = Question {

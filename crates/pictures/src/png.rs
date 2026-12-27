@@ -30,31 +30,41 @@ pub fn open(data: &[u8]) -> Result<Picture> {
         Err(png::DecodingError::IoError(_)) => return broken("image file is truncated"),
         Err(_) => return broken("broken data stream when reading image file"),
     };
-    let rows = |bits: u32| bytes.chunks(frame.line_size).flat_map(move |row| unpack(row, bits, w)).collect::<Vec<u8>>();
+    if depth == 8 {
+        return Ok(Picture {
+            pixels: match color {
+                png::ColorType::Grayscale => Pixels::Gray(Image::from_vec(w, h, bytes)),
+                png::ColorType::Rgb => Pixels::Rgb(Image::from_bytes(w, h, bytes)),
+                png::ColorType::Indexed => Pixels::Indexed(Image::from_vec(w, h, bytes), table),
+                png::ColorType::GrayscaleAlpha => Pixels::GrayAlpha(Image::from_bytes(w, h, bytes)),
+                png::ColorType::Rgba => Pixels::Rgba(Image::from_bytes(w, h, bytes)),
+            },
+            frames,
+        });
+    }
+    let rows = |bits: u32, scale: u8| {
+        let rows = bytes.chunks(frame.line_size).flat_map(|row| unpack(row, bits, w));
+        Image::from_vec(w, h, crate::gather(w, h, rows.map(|v| v * scale)))
+    };
     // Every second byte is the low half of a 16-bit sample.
-    let step = if depth == 16 { 2 } else { 1 };
-    fn pixels<const N: usize>(bytes: &[u8], step: usize) -> Vec<[u8; N]> {
-        bytes.chunks_exact(N * step).map(|p| std::array::from_fn(|i| p[i * step])).collect()
+    fn pixels<const N: usize>(bytes: &[u8]) -> Vec<[u8; N]> {
+        bytes.chunks_exact(N * 2).map(|p| std::array::from_fn(|i| p[i * 2])).collect()
     }
     use png::ColorType::*;
     let pixels = match (color, depth) {
-        (Grayscale, 1) => Pixels::Bits(Image::from_vec(w, h, rows(1).into_iter().map(|v| v * 255).collect())),
+        (Grayscale, 1) => Pixels::Bits(rows(1, 255)),
         (Grayscale, 16) => {
             let values = bytes.as_chunks().0.iter().map(|b| u16::from_be_bytes(*b)).collect();
             Pixels::Gray16(Image::from_vec(w, h, values))
         }
-        (Grayscale, bits) => {
-            let full = 255 / ((1u32 << bits) - 1) as u8;
-            Pixels::Gray(Image::from_vec(w, h, rows(bits).into_iter().map(|v| v * full).collect()))
-        }
-        (Rgb, _) => Pixels::Rgb(Image::from_vec(w, h, pixels(&bytes, step))),
-        (Indexed, bits) => Pixels::Indexed(Image::from_vec(w, h, rows(bits)), table),
-        (GrayscaleAlpha, 8) => Pixels::GrayAlpha(Image::from_vec(w, h, pixels(&bytes, 1))),
+        (Grayscale, bits) => Pixels::Gray(rows(bits, 255 / ((1u32 << bits) - 1) as u8)),
+        (Rgb, _) => Pixels::Rgb(Image::from_vec(w, h, pixels(&bytes))),
+        (Indexed, bits) => Pixels::Indexed(rows(bits, 1), table),
         (GrayscaleAlpha, _) => {
-            let gray: Vec<[u8; 2]> = pixels(&bytes, 2);
+            let gray: Vec<[u8; 2]> = pixels(&bytes);
             Pixels::Rgba(Image::from_vec(w, h, gray.into_iter().map(|[v, a]| [v, v, v, a]).collect()))
         }
-        (Rgba, _) => Pixels::Rgba(Image::from_vec(w, h, pixels(&bytes, step))),
+        (Rgba, _) => Pixels::Rgba(Image::from_vec(w, h, pixels(&bytes))),
     };
     Ok(Picture { pixels, frames })
 }

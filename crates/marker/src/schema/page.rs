@@ -119,17 +119,25 @@ impl Page {
         id
     }
 
+    /// The ids of the page's blocks as they are now. Those in the structure
+    /// keep the type a block had when it was added.
+    pub fn structure_ids(&self) -> Vec<BlockId> {
+        self.structure_blocks().map(|b| b.id).collect()
+    }
+
+    /// The block after another one, or the first. What to ignore goes by the
+    /// structure, as in Python; the id has the type that the block has now.
     pub fn next_block(&self, after: Option<BlockId>, ignored: &[BlockType]) -> Option<BlockId> {
         let start = match after {
             Some(id) => self.block.structure_index(id)? + 1,
             None => 0,
         };
-        self.structure()[start..].iter().find(|id| !ignored.contains(&id.kind)).copied()
+        self.structure()[start..].iter().find(|id| !ignored.contains(&id.kind)).map(|id| self.block(*id).id)
     }
 
     pub fn previous_block(&self, before: BlockId) -> Option<BlockId> {
         let i = self.block.structure_index(before)?;
-        Some(self.structure()[i.checked_sub(1)?])
+        Some(self.block(self.structure()[i.checked_sub(1)?]).id)
     }
 
     /// Adds up what the LLM processors noted, on top of earlier calls.
@@ -259,5 +267,25 @@ impl Page {
             let block = self.block_mut(id);
             block.polygon = block.polygon.merge(&polygons);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn neighbours_have_the_type_that_they_have_now() {
+        let bbox = Polygon::from_bbox([0.0, 0.0, 9.0, 9.0]);
+        let mut page = Page::new(0, bbox);
+        let ids = [BlockType::Text, BlockType::Table, BlockType::Text].map(|kind| page.add_block(kind, bbox));
+        page.block.structure = Some(ids.to_vec());
+        page.block_mut(ids[1]).id.kind = BlockType::Text;
+        let kind = |id: Option<BlockId>| id.map(|i| i.kind);
+        assert_eq!(kind(page.next_block(Some(ids[0]), &[])), Some(BlockType::Text));
+        assert_eq!(kind(page.previous_block(ids[2])), Some(BlockType::Text));
+        assert!(page.structure_ids().iter().all(|id| id.kind == BlockType::Text));
+        // What to ignore goes by the type at the start, as in Python.
+        assert_eq!(page.next_block(Some(ids[0]), &[BlockType::Table]), Some(ids[2]));
     }
 }

@@ -17,7 +17,8 @@ pub fn open(data: &[u8]) -> Result<Picture> {
             return broken("could not create decoder object");
         }
         let features = features.assume_init();
-        crate::check_size(features.width.max(0) as usize, features.height.max(0) as usize)?;
+        // The decoder has two frames of its own.
+        crate::check_need(features.width.max(0) as usize, features.height.max(0) as usize, 11)?;
         let has_alpha = features.has_alpha != 0;
         let mut options = MaybeUninit::<sys::WebPAnimDecoderOptions>::uninit();
         if sys::WebPAnimDecoderOptionsInit(options.as_mut_ptr()) == 0 {
@@ -33,13 +34,16 @@ pub fn open(data: &[u8]) -> Result<Picture> {
         let is_read = sys::WebPAnimDecoderGetInfo(decoder, &mut info) != 0
             && sys::WebPAnimDecoderGetNext(decoder, &mut frame, &mut time) != 0;
         let (w, h) = (info.canvas_width as usize, info.canvas_height as usize);
-        let pixels: Option<Vec<[u8; 4]>> =
-            is_read.then(|| std::slice::from_raw_parts(frame, w * h * 4).as_chunks::<4>().0.to_vec());
+        let pixels = is_read.then(|| {
+            let frame = std::slice::from_raw_parts(frame, w * h * 4).as_chunks::<4>().0;
+            if has_alpha {
+                Pixels::Rgba(Image::from_vec(w, h, frame.to_vec()))
+            } else {
+                Pixels::Rgb(Image::from_vec(w, h, frame.iter().map(|[r, g, b, _]| [*r, *g, *b]).collect()))
+            }
+        });
         sys::WebPAnimDecoderDelete(decoder);
         let Some(pixels) = pixels else { return broken("failed to decode next frame in WebP file") };
-        let image = Image::from_vec(w, h, pixels);
-        let pixels =
-            if has_alpha { Pixels::Rgba(image) } else { Pixels::Rgb(crate::map(&image, |[r, g, b, _]| [r, g, b])) };
         Ok(Picture { pixels, frames: info.frame_count as usize })
     }
 }

@@ -1,3 +1,5 @@
+use marker_cli::{batch, options, run};
+
 fn main() -> std::process::ExitCode {
-    marker_cli::batch::main()
+    run(options::marker, batch::run)
 }

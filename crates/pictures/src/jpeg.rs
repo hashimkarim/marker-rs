@@ -32,13 +32,13 @@ pub fn open(data: &[u8]) -> Result<Picture> {
     let (w, h) = (samples.w, samples.h);
     let pixels = match samples.parts {
         1 => Pixels::Gray(Image::from_vec(w, h, samples.data)),
-        3 => Pixels::Rgb(Image::from_vec(w, h, samples.data.as_chunks().0.to_vec())),
+        3 => Pixels::Rgb(Image::from_bytes(w, h, samples.data)),
         // Adobe stores ink the other way round, and Pillow takes all files for Adobe's.
-        _ => Pixels::Cmyk(Image::from_vec(
-            w,
-            h,
-            samples.data.as_chunks().0.iter().map(|p: &[u8; 4]| p.map(|v| 255 - v)).collect(),
-        )),
+        _ => {
+            let mut data = samples.data;
+            data.iter_mut().for_each(|v| *v = 255 - *v);
+            Pixels::Cmyk(Image::from_bytes(w, h, data))
+        }
     };
     Ok(Picture { pixels, frames: header.frames })
 }

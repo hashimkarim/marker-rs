@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::{Arc, Mutex, PoisonError, mpsc};
+use std::sync::Arc;
 
 use axum::Router;
 use axum::body::Bytes;
@@ -15,49 +15,54 @@ use base64::prelude::BASE64_STANDARD;
 use marker::ocr::Models;
 use marker::{Result, log, output};
 use serde_json::{Map, Value, json};
-use tokio::sync::oneshot;
 
 use crate::config::{Values, converter};
 use crate::fields::{Field, Kind, check, error};
 use crate::options::FORMATS;
-use crate::viewer::{Invalid, Viewer};
+use crate::pool::{Plan, Pool, task};
+use crate::viewer::{self, Invalid, Viewer};
 
 /// The names of `ConversionMode`, in the order its messages have.
 const MODES: [&str; 8] = ["auto", "balanced", "fast", "indra", "no_ocr", "vllm", "surya", "accurate"];
 const BACKENDS: [&str; 3] = ["auto", "surya", "indra"];
 const UPLOADS: &str = "./uploads";
-/// How many documents are converted at a time.
-const WORKERS: usize = 8;
-
-type Job = Box<dyn FnOnce(&Rc<Models>) + Send>;
+/// Up to eight documents at a time, and two workers that keep the models.
+const PLAN: Plan = Plan { kind: "server", first: None, most: 8, idle: 2, most_documents: 200 };
 
 struct Server {
     viewer: Viewer,
-    jobs: mpsc::Sender<Job>,
+    pool: Pool,
     max_upload: usize,
 }
 
-/// Threads that convert, which share the models. They end when the sender is
-/// dropped.
-fn start_workers(models: &Models) -> (mpsc::Sender<Job>, Vec<std::thread::JoinHandle<()>>) {
-    let (sender, jobs) = mpsc::channel::<Job>();
-    let jobs = Arc::new(Mutex::new(jobs));
-    let start = |_| {
-        let (jobs, models) = (jobs.clone(), models.clone());
-        std::thread::spawn(move || {
-            let models = Rc::new(models);
-            loop {
-                let job = jobs.lock().unwrap_or_else(PoisonError::into_inner).recv();
-                let Ok(job) = job else { break };
-                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(&models)));
-            }
-        })
-    };
-    (sender, (0..WORKERS).map(start).collect())
+fn reply_json(status: StatusCode, json: String) -> Response {
+    (status, [(header::CONTENT_TYPE, "application/json")], json).into_response()
 }
 
 fn reply(status: StatusCode, value: &Value) -> Response {
-    (status, [(header::CONTENT_TYPE, "application/json")], value.to_string()).into_response()
+    reply_json(status, value.to_string())
+}
+
+/// Runs `job` on a thread that may wait.
+async fn wait<T: Send + 'static>(job: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+    tokio::task::spawn_blocking(job).await.unwrap_or_else(|_| Err("the request crashed".into()))
+}
+
+/// The part of a worker.
+pub fn work() -> Result<()> {
+    crate::pool::work(|name, parts, models| {
+        let path = Path::new(parts["path"].as_str().ok_or("no file")?);
+        let object = |name: &str| parts[name].as_object().cloned().unwrap_or_default();
+        match name {
+            "convert" => convert(object("values"), path, models),
+            "count" => Ok(json!(viewer::count(path, parts["is_image"] == true)?)),
+            "page" => {
+                let number = parts["number"].as_u64().unwrap_or(0) as usize;
+                viewer::page(path, number, parts["dpi"].as_f64().unwrap_or(150.0), &object("values"), models)
+            }
+            _ => Err(format!("unknown task {name}").into()),
+        }
+    })
 }
 
 fn detail(status: StatusCode, message: &str) -> Response {
@@ -69,21 +74,14 @@ fn unprocessable(errors: Vec<Value>) -> Response {
 }
 
 impl Server {
-    /// Runs `job` on a thread that may convert.
-    async fn work<T: Send + 'static>(&self, job: impl FnOnce(&Rc<Models>) -> Result<T> + Send + 'static) -> Result<T> {
-        let (sender, answer) = oneshot::channel();
-        let job: Job = Box::new(|models| drop(sender.send(job(models))));
-        self.jobs.send(job).map_err(|_| "no thread converts")?;
-        answer.await.unwrap_or_else(|_| Err("the conversion crashed".into()))
-    }
-
-    async fn convert(&self, values: Values) -> Response {
+    async fn convert(self: Arc<Self>, values: Values) -> Response {
         let path = match allowed_path(values.get("filepath").and_then(Value::as_str)) {
             Ok(path) => path,
             Err((status, message)) => return detail(status, message),
         };
-        match self.work(move |models| convert(values, &path, models)).await {
-            Ok(value) => reply(StatusCode::OK, &value),
+        let task = task("convert", json!({"values": values, "path": path}));
+        match wait(move || self.pool.run(task, Some(&values))).await {
+            Ok(json) => reply_json(StatusCode::OK, json),
             Err(e) => {
                 log::error(&format!("Document conversion failed: {e}"));
                 reply(StatusCode::OK, &json!({"success": false, "error": "Document conversion failed."}))
@@ -294,7 +292,7 @@ async fn upload(State(server): State<Arc<Server>>, headers: HeaderMap, body: Byt
     let name = headers.get("X-Filename").map(|v| v.as_bytes().iter().map(|b| *b as char).collect::<String>());
     let name = pyext::unquote(&name.unwrap_or_else(|| "document.pdf".into()));
     let shared = server.clone();
-    match server.work(move |_| shared.viewer.upload(&body, &name)).await {
+    match wait(move || shared.viewer.upload(&body, &name, &shared.pool)).await {
         Ok(value) => reply(StatusCode::OK, &value),
         Err(e) if e.is::<Invalid>() => reply(StatusCode::BAD_REQUEST, &json!({"error": e.to_string()})),
         Err(e) => {
@@ -312,13 +310,13 @@ async fn page(State(server): State<Arc<Server>>, headers: HeaderMap, body: Bytes
         Err(errors) => return unprocessable(errors),
     };
     let shared = server.clone();
-    let convert = move |models: &Rc<Models>| {
+    let convert = move || {
         let id = values["id"].as_str().unwrap_or_default();
         let options = values["opts"].as_object().cloned().unwrap_or_default();
-        shared.viewer.page(id, values["n"].as_i64().unwrap_or(-1), &options, models)
+        shared.viewer.page(id, values["n"].as_i64().unwrap_or(-1), &options, &shared.pool)
     };
-    match server.work(convert).await {
-        Ok(value) => reply(StatusCode::OK, &value),
+    match wait(convert).await {
+        Ok(json) => reply_json(StatusCode::OK, json),
         Err(e) if e.is::<Invalid>() => reply(StatusCode::BAD_REQUEST, &json!({"error": e.to_string()})),
         Err(e) => {
             log::error(&format!("Viewer page conversion failed: {e}"));
@@ -332,7 +330,7 @@ fn router(server: Arc<Server>) -> Router {
     let openapi = || async { ([(header::CONTENT_TYPE, "application/json")], include_str!("web/openapi.json")) };
     let info = |State(server): State<Arc<Server>>| async move { reply(StatusCode::OK, &server.viewer.info()) };
     Router::new()
-        .route("/", get(|| async { Html(crate::viewer::page()) }).fallback(not_allowed))
+        .route("/", get(|| async { Html(viewer::html()) }).fallback(not_allowed))
         .route("/info", get(info).fallback(not_allowed))
         .route("/openapi.json", get(openapi).fallback(not_allowed))
         .route("/docs", get(|| async { Html(include_str!("web/docs.html")) }).fallback(not_allowed))
@@ -354,23 +352,17 @@ fn serve(host: &str, port: i64, defaults: Value, message: &str) -> Result<()> {
         Ok(text) => text.trim().parse().map_err(|_| format!("MARKER_MAX_UPLOAD_BYTES={text:?} is not a number"))?,
         Err(_) => 100 * 1024 * 1024,
     };
-    let models = Models::new(None)?;
+    // Wrong settings are to end the server now, not its workers later.
+    Models::new(None)?;
     let viewer = Viewer::new(defaults, max_upload)?;
-    let (jobs, workers) = start_workers(&models);
-    let server = Arc::new(Server { viewer, jobs, max_upload });
+    let server = Arc::new(Server { viewer, pool: Pool::new(PLAN), max_upload });
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
-    let result = runtime.block_on(async {
+    runtime.block_on(async {
         let listener = tokio::net::TcpListener::bind((host, port)).await?;
         crate::print(message);
         axum::serve(listener, router(server)).await?;
         Ok(())
-    });
-    drop(runtime);
-    // A thread that still puts its models away may not meet the end of the process.
-    for worker in workers {
-        let _ = worker.join();
-    }
-    result
+    })
 }
 
 fn defaults(mode: &str, dpi: i64, max_pages: i64) -> Value {
