@@ -552,6 +552,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "figures"
+version = "2.2.1"
+dependencies = [
+ "imgops",
+ "pdfium",
+]
+
+[[package]]
 name = "find-msvc-tools"
 version = "0.1.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1045,6 +1053,8 @@ dependencies = [
  "ab_glyph",
  "base64 0.22.1",
  "cores",
+ "encoding_rs",
+ "figures",
  "ftfy",
  "imgops",
  "indra",

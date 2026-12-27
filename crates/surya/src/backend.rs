@@ -6,7 +6,7 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use pyext::{float_repr, rstrip, strip};
+use pyext::{float_repr, rstrip, str_repr, strip};
 use serde_json::Value;
 
 use crate::client::{Answer, Client, END_MARKERS, Request, encode_png, scale_to_fit, strip_end_marker};
@@ -74,7 +74,7 @@ fn gpu_limits(gpu: &str) -> Result<(u64, usize)> {
     let Some(memory) = MEMORY.iter().find(|m| m.0 == gpu).map(|m| m.1) else {
         let mut known = MEMORY.map(|m| m.0);
         known.sort_unstable();
-        return fail(format!("Unknown VLLM_GPU_TYPE {gpu:?}. Available: {}", known.join(", ")));
+        return fail(format!("Unknown VLLM_GPU_TYPE {}. Available: {}", str_repr(gpu), known.join(", ")));
     };
     let ratio = memory / 24.0;
     let tokens = 1u64 << (8192.0 * ratio).log2().floor() as u32;
@@ -96,10 +96,16 @@ fn has_mtp_head(checkpoint: &str) -> bool {
     layers(&config) || config.get("text_config").is_some_and(layers)
 }
 
+fn finds_mtp_head(checkpoint: &str) -> bool {
+    let has = has_mtp_head(checkpoint);
+    LOGGER.info(&format!("VLLM_ENABLE_MTP auto: checkpoint {} MTP head", if has { "has" } else { "has no" }));
+    has
+}
+
 fn container_runtime(settings: &Settings) -> Result<PathBuf> {
     match &settings.container_runtime {
         Some(name) => which(name)
-            .ok_or_else(|| SpawnError(format!("SURYA_CONTAINER_RUNTIME={name:?} not found in PATH.")).into()),
+            .ok_or_else(|| SpawnError(format!("SURYA_CONTAINER_RUNTIME={} not found in PATH.", str_repr(name))).into()),
         None => ["docker", "podman"].iter().find_map(|name| which(name)).ok_or_else(|| {
             let message = "Neither docker nor podman binary found. Install Docker (https://docs.docker.com/get-docker/) or Podman (https://podman.io/) and ensure the runtime is available.";
             SpawnError(message.into()).into()
@@ -118,9 +124,12 @@ fn start_vllm(settings: &Settings) -> Result<Server> {
         if is_podman {
             let gpus: Vec<&str> = settings.vllm_gpus.split(',').map(str::trim).filter(|g| !g.is_empty()).collect();
             let all = gpus.is_empty() || gpus == ["all"];
-            args.push("--security-opt=label=disable".into());
-            for gpu in if all { vec!["all"] } else { gpus } {
-                args.extend(["--device".into(), format!("nvidia.com/gpu={gpu}")]);
+            let label = "--security-opt=label=disable".to_owned();
+            if all {
+                args.extend(["--device".into(), "nvidia.com/gpu=all".into(), label]);
+            } else {
+                args.push(label);
+                gpus.iter().for_each(|gpu| args.extend(["--device".into(), format!("nvidia.com/gpu={gpu}")]));
             }
         } else {
             let gpus = format!("device={}", settings.vllm_gpus);
@@ -158,7 +167,7 @@ fn start_vllm(settings: &Settings) -> Result<Server> {
             &settings.checkpoint,
         ];
         args.extend(fixed.map(str::to_owned));
-        if settings.vllm_enable_mtp.unwrap_or_else(|| has_mtp_head(&settings.checkpoint)) {
+        if settings.vllm_enable_mtp.unwrap_or_else(|| finds_mtp_head(&settings.checkpoint)) {
             let ahead = settings.vllm_mtp_tokens;
             args.push("--speculative-config".into());
             args.push(format!(r#"{{"method": "mtp", "num_speculative_tokens": {ahead}}}"#));
@@ -234,7 +243,9 @@ fn attach_mlx(url: &str, settings: &Settings) -> Result<Server> {
     match &settings.mlx_model {
         // Python compares the wanted name with its own last part as well.
         Some(wanted) if *wanted != model && *wanted != tail(&model) && *wanted != tail(wanted) => fail(format!(
-            "{base_url} serves {model:?} but SURYA_MLX_MODEL={wanted:?}. Unset one or restart the server."
+            "{base_url} serves {} but SURYA_MLX_MODEL={}. Unset one or restart the server.",
+            str_repr(&model),
+            str_repr(wanted)
         )),
         _ => Ok(Server { base_url, model }),
     }
@@ -265,12 +276,12 @@ fn start_mlx(settings: &Settings) -> Result<Server> {
         if parts.next().flatten().zip(parts.next().flatten()).is_some_and(|v| v >= (5, 18)) {
             LOGGER.warning(&format!("transformers {version} breaks Surya's tokenizer on the MLX backend (accented characters decode as U+FFFD). Install transformers 5.17 or earlier: pip install \"transformers<5.18\", then stop any mlx_vlm.server still running from before the downgrade."));
         }
-        let mut command = Command::new("python3");
-        command.args(["-m", "mlx_vlm.server", "--model", model, "--host", &settings.host]);
-        command.args(["--port", &port.to_string()]);
-        command.args(split_words(settings.mlx_extra_args.as_deref().unwrap_or(""))?);
-        LOGGER.info(&format!("Spawning: {command:?}"));
-        start_process(&mut command, "mlx")
+        let port = port.to_string();
+        let fixed = ["-m", "mlx_vlm.server", "--model", model, "--host", &settings.host, "--port", &port];
+        let mut args = fixed.map(str::to_owned).to_vec();
+        args.extend(split_words(settings.mlx_extra_args.as_deref().unwrap_or(""))?);
+        LOGGER.info(&format!("Spawning: python3 {}", args.join(" ")));
+        start_process(Command::new("python3").args(&args), "mlx")
     })
 }
 
@@ -340,7 +351,7 @@ fn ask_cli(settings: &Settings, binary: &Path, files: &[PathBuf; 2], requests: &
         std::fs::write(&path, encode_png(&scale_to_fit(&request.image)))?;
         lines.extend((i > 0).then(|| "/clear".to_owned()));
         lines.push(format!("/image {}", path.display()));
-        lines.push(request.prompt.text().to_owned());
+        lines.push(strip(&request.prompt.text().replace('\n', " ")).to_owned());
     }
     lines.push("/exit\n".into());
     let max_tokens = requests.iter().map(|r| r.max_tokens).max().unwrap_or(2048);
@@ -375,9 +386,11 @@ impl Manager {
             None if has_nvidia_gpu() => Kind::Vllm,
             None => Kind::LlamaCpp,
             Some(other) => {
-                return Err(
-                    format!("Unknown inference backend {other:?}. Supported: 'vllm', 'llamacpp', 'mlx'.").into()
-                );
+                return Err(format!(
+                    "Unknown inference backend {}. Supported: 'vllm', 'llamacpp', 'mlx'.",
+                    str_repr(other)
+                )
+                .into());
             }
         };
         Ok(Manager { kind, settings, connection: Mutex::new(None) })
@@ -425,9 +438,17 @@ impl Manager {
         let list = |text: &Option<String>| -> Vec<String> {
             text.iter().flat_map(|t| t.split(',')).filter(|t| !t.is_empty()).map(str::to_owned).collect()
         };
-        let ids: Option<Vec<i64>> = list(&settings.stop_token_ids).iter().map(|id| id.trim().parse().ok()).collect();
-        if ids.is_none() {
-            LOGGER.warning(&format!("Ignoring invalid SURYA_STOP_TOKEN_IDS={:?}", settings.stop_token_ids));
+        let ids: Option<Vec<i64>> = list(&settings.stop_token_ids)
+            .iter()
+            .map(|id| strip(id))
+            .filter(|id| !id.is_empty())
+            .map(|id| id.parse().ok())
+            .collect();
+        if ids.is_none() && is_vllm {
+            LOGGER.warning(&format!(
+                "Ignoring invalid SURYA_STOP_TOKEN_IDS={}",
+                str_repr(settings.stop_token_ids.as_deref().unwrap_or(""))
+            ));
         }
         Ok(Connection::Server(Client {
             agent: http::agent(Duration::from_secs_f64(settings.timeout)),

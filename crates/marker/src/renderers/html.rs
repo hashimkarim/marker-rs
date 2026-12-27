@@ -3,11 +3,13 @@
 use std::sync::Arc;
 
 use imgops::Rgb;
+use pyext::html_escape;
 use regex::Regex;
 use soup::Soup;
 
 use super::Renderer;
 use super::markdownify::{self, Options};
+use crate::output::image_format;
 use crate::schema::{BlockId, BlockOutput, BlockType, Document};
 use crate::{Result, regex};
 
@@ -138,9 +140,12 @@ impl Renderer {
             let mut content = self.fill(document, &child.html, &child.children, into)?;
             if is_image {
                 if settings.extract_images {
-                    let name = format!("{}.jpeg", child.id.to_path());
+                    let name = format!("{}.{}", child.id.to_path(), image_format().to_lowercase());
                     let image = self.image(document, child.id)?;
-                    content = format!("<p>{content}<img src='{name}'></p>");
+                    content = match document.block(child.id).picture_text.as_deref() {
+                        Some(text) => format!("<p><img src='{name}' alt=\"{}\"></p>", html_escape(text)),
+                        None => format!("<p>{content}<img src='{name}'></p>"),
+                    };
                     match images.iter_mut().find(|i| i.0 == name) {
                         Some(known) => known.1 = image,
                         None => images.push((name, image)),

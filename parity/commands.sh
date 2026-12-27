@@ -24,6 +24,10 @@ declare -A cases=(
   [tables]="marker_single $two --converter_cls marker.converters.table.TableConverter --stdout"
   [ocr]="marker_single $two --converter_cls marker.converters.ocr.OCRConverter"
   [steps]="marker_single $one --processors marker.processors.table.TableProcessor,marker.processors.text.TextProcessor"
+  [png]="OUTPUT_IMAGE_FORMAT=PNG marker_single $two --mode no_ocr; OUTPUT_IMAGE_FORMAT=png marker_single $one --mode no_ocr --output_format json"
+  [webp]="OUTPUT_IMAGE_FORMAT=WEBP marker_single $two --mode no_ocr --output_format html"
+  [tiff]="OUTPUT_IMAGE_FORMAT=TIFF marker_single $two --mode no_ocr; OUTPUT_IMAGE_FORMAT=BMP marker_single $one --mode no_ocr"
+  [encoding]="OUTPUT_ENCODING=latin-1 marker_single $two --mode no_ocr; OUTPUT_ENCODING=utf-16 marker_single $one --mode no_ocr"
   [folder]="marker ../../in --mode no_ocr --workers 2"
   [recursive]="marker ../../in -r --workers 2 --output_format json"
   [chunk]="marker ../../in -r --num_chunks 3 --chunk_idx 1 --disable_multiprocessing --mode no_ocr"
@@ -36,7 +40,9 @@ declare -A cases=(
 run() { # side name bin
   local dir=$work/$1/$2 line; mkdir -p "$dir"; cd "$dir" || return
   tr ';' '\n' <<< "${cases[$2]}" | while read -r line; do
-    nice "$3"/$line >> stdout.txt 2> "../$2.log"
+    read -ra words <<< "$line"; vars=()
+    while [[ ${words[0]} == *=* ]]; do vars+=("${words[0]}"); words=("${words[@]:1}"); done
+    nice env "${vars[@]}" "$3/${words[0]}" "${words[@]:1}" >> stdout.txt 2> "../$2.log"
     code=$?
     echo "$code $line" >> exit-codes.txt
     [[ $code != 2 ]] || cat "../$2.log" >> usage.txt

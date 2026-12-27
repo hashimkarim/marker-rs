@@ -276,7 +276,9 @@ impl Document {
                 let description = block.description.as_deref().filter(|d| !d.is_empty()).map_or(String::new(), |d| {
                     format!("<p role='img' data-original-image-id='{id}'>Image {id} description: {d}</p>")
                 });
-                base(&anchors) + &description
+                let text = block.picture_text.as_deref().filter(|t| !t.is_empty());
+                let text = text.map_or(String::new(), |t| format!("<p role='img'>{}</p>", html_escape(t)));
+                base(&anchors) + &text + &description
             }),
             Equation => match block.html() {
                 Some(html) => {

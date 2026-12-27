@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use serde_json::json;
 
-use crate::builders::{DocumentBuilder, LayoutBuilder, LineBuilder, OcrBuilder, StructureBuilder};
+use crate::builders::{DocumentBuilder, FigureBuilder, LayoutBuilder, LineBuilder, OcrBuilder, StructureBuilder};
 use crate::config::{Config, Setting};
 use crate::ocr::{Models, is_vlm_mode};
 use crate::processors::llm::*;
@@ -260,6 +260,7 @@ impl Converter {
         after("DocumentBuilder", &document);
         match self.kind {
             Kind::Document => {
+                FigureBuilder::new(config)?.build(&mut document)?;
                 StructureBuilder::new(config)?.build(&mut document);
                 after("StructureBuilder", &document);
             }

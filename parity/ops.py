@@ -110,6 +110,27 @@ def webp():
     yield from files("WEBP", 1000)
 
 
+@group
+def plain():
+    yield from files("BMP", 300)
+    yield from files("TIFF", 300)
+
+
+@group
+def encodings():
+    """Every character in every encoding of a file (`OUTPUT_ENCODING`)."""
+    import codecs
+
+    every = "".join(map(chr, [*range(0xD800), *range(0xE000, 0x110000)]))
+    raw = np.frombuffer(every.encode(), np.uint8)
+    names = "utf-8 UTF8 utf-8-sig utf-16 utf-16-le utf_16_be utf-32 utf-32-le utf-32-be ascii latin-1 ISO-8859-1 koi8-r cp866"
+    names = [*names.split(), *(f"cp{n}" for n in range(1250, 1259)), "windows-1252", "cp874"]
+    names += [f"iso8859-{n}" for n in range(1, 17) if n != 12]
+    for name in names:
+        codecs.lookup(name)
+        yield "encode", {"name": name}, raw, np.frombuffer(every.encode(name, errors="replace"), np.uint8)
+
+
 def files(kind, count):
     """Files that Pillow writes: noise, gradients, drawings and flat colours."""
     import io

@@ -3,6 +3,7 @@
 
 mod html;
 mod indra;
+pub(crate) use indra::gray_of;
 pub mod models;
 mod surya;
 

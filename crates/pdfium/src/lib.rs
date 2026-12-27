@@ -11,7 +11,9 @@ use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
 use std::rc::Rc;
 
+mod marks;
 mod sys;
+pub use marks::Mark;
 use sys::Fns;
 pub use sys::RectF;
 

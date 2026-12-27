@@ -7,6 +7,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use pyext::str_repr;
 use serde_json::{Value, json};
 
 use crate::hub::home;
@@ -74,6 +75,11 @@ fn model_ids(base_url: &str, api_key: &str) -> Vec<String> {
     let models = ask().and_then(|a| a.get("data")?.as_array().cloned()).unwrap_or_default();
     let id = |m: &Value| m.get("id")?.as_str().filter(|id| !id.is_empty()).map(str::to_owned);
     models.iter().filter_map(id).collect()
+}
+
+/// `repr` of a list of strings.
+fn list_repr(names: &[String]) -> String {
+    format!("[{}]", names.iter().map(|n| str_repr(n)).collect::<Vec<_>>().join(", "))
 }
 
 fn last_part(model: &str) -> &str {
@@ -163,6 +169,9 @@ impl Running {
 /// Asks a process to end, and makes it after ten seconds.
 fn stop_process(child: &mut Child, name: &str) {
     let pid = child.id();
+    if !matches!(child.try_wait(), Ok(None)) {
+        return;
+    }
     // SAFETY: the process is a child that was not waited for, so its number
     // still belongs to it.
     unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) };
@@ -222,7 +231,9 @@ fn noted(backend: &str, expected: &str, settings: &Settings) -> Result<Option<(u
     match matching(&offered, expected) {
         Some(model) => Ok(Some((port, Server { base_url, model }))),
         None => fail(format!(
-            "Existing {backend} server on port {port} serves {offered:?}, expected {expected:?}. Stop it before continuing."
+            "Existing {backend} server on port {port} serves {}, expected {}. Stop it before continuing.",
+            list_repr(&offered),
+            str_repr(expected)
         )),
     }
 }
@@ -239,7 +250,9 @@ pub fn attach(url: &str, expected: &str, settings: &Settings) -> Result<Server> 
     match matching(&offered, expected) {
         Some(model) => Ok(Server { base_url, model }),
         None => fail(format!(
-            "Model mismatch at {base_url}: expected {expected:?}, got {offered:?}. Stop the running server or unset SURYA_INFERENCE_URL."
+            "Model mismatch at {base_url}: expected {}, got {}. Stop the running server or unset SURYA_INFERENCE_URL.",
+            str_repr(expected),
+            list_repr(&offered)
         )),
     }
 }
@@ -343,12 +356,14 @@ pub fn find_or_start(
         running.stop();
         let seconds = settings.startup_timeout;
         return fail(format!(
-            "{backend} server failed to become healthy at {base} within {seconds}s.\n--- last {backend} server logs ---\n{logs}"
+            "{backend} server failed to become healthy at {base} within {seconds:?}s.\n--- last {backend} server logs ---\n{logs}"
         ));
     }
     if settings.keep_alive {
-        LOGGER
-            .info(&format!("keep-alive: {backend} server on port {port} will stay up after exit (cleanup_id={id:?})"));
+        LOGGER.info(&format!(
+            "keep-alive: {backend} server on port {port} will stay up after exit (cleanup_id={})",
+            str_repr(&id)
+        ));
     } else {
         *RUNNING.lock().unwrap_or_else(|e| e.into_inner()) = Some(running);
     }
@@ -356,8 +371,10 @@ pub fn find_or_start(
     let offered = model_ids(&base_url, &settings.api_key);
     let model = matching(&offered, expected).unwrap_or_else(|| {
         LOGGER.warning(&format!(
-            "{backend} server reports models={offered:?} but expected {expected:?}; using {:?}.",
-            offered[0]
+            "{backend} server reports models={} but expected {}; using {}.",
+            list_repr(&offered),
+            str_repr(expected),
+            str_repr(&offered[0])
         ));
         offered[0].clone()
     });
@@ -367,10 +384,18 @@ pub fn find_or_start(
 
 /// The program of that name in `$PATH`, or at that path.
 pub fn which(name: &str) -> Option<PathBuf> {
-    if name.contains('/') {
-        return Some(PathBuf::from(name)).filter(|p| p.is_file());
+    if Path::new(name).is_file() {
+        return Some(PathBuf::from(name));
     }
-    std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(name)).find(|p| p.is_file())
+    let is_program = |p: &PathBuf| {
+        #[cfg(unix)]
+        let may_run =
+            p.metadata().is_ok_and(|m| std::os::unix::fs::PermissionsExt::mode(&m.permissions()) & 0o111 != 0);
+        #[cfg(not(unix))]
+        let may_run = true;
+        p.is_file() && may_run
+    };
+    std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(name)).find(is_program)
 }
 
 /// `shlex.split`

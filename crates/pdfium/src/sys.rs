@@ -11,6 +11,18 @@ pub struct RectF {
     pub bottom: c_float,
 }
 
+/// `x' = a x + c y + e`, `y' = b x + d y + f`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Matrix {
+    pub a: c_float,
+    pub b: c_float,
+    pub c: c_float,
+    pub d: c_float,
+    pub e: c_float,
+    pub f: c_float,
+}
+
 #[repr(C)]
 pub struct LibraryConfig {
     pub version: c_int,
@@ -112,6 +124,18 @@ fns! {
     FPDFFormObj_GetObject: fn(Ptr, c_ulong) -> Ptr;
     FPDFPageObj_GetType: fn(Ptr) -> c_int;
     FPDFPageObj_GetBounds: fn(Ptr, *mut c_float, *mut c_float, *mut c_float, *mut c_float) -> c_int;
+    FPDFPageObj_GetFillColor: fn(Ptr, *mut c_uint, *mut c_uint, *mut c_uint, *mut c_uint) -> c_int;
+    FPDFPageObj_GetStrokeColor: fn(Ptr, *mut c_uint, *mut c_uint, *mut c_uint, *mut c_uint) -> c_int;
+    FPDFPageObj_GetClipPath: fn(Ptr) -> Ptr;
+    FPDFClipPath_CountPaths: fn(Ptr) -> c_int;
+    FPDFClipPath_CountPathSegments: fn(Ptr, c_int) -> c_int;
+    FPDFClipPath_GetPathSegment: fn(Ptr, c_int, c_int) -> Ptr;
+    FPDFPath_GetDrawMode: fn(Ptr, *mut c_int, *mut c_int) -> c_int;
+    FPDFPath_CountSegments: fn(Ptr) -> c_int;
+    FPDFPath_GetPathSegment: fn(Ptr, c_int) -> Ptr;
+    FPDFPathSegment_GetPoint: fn(Ptr, *mut c_float, *mut c_float) -> c_int;
+    FPDFPathSegment_GetType: fn(Ptr) -> c_int;
+    FPDFPageObj_GetMatrix: fn(Ptr, *mut Matrix) -> c_int;
     FPDFTextObj_GetTextRenderMode: fn(Ptr) -> c_int;
     FPDFTextObj_GetFont: fn(Ptr) -> Ptr;
     FPDFFont_GetBaseFontName: fn(Ptr, Ptr, usize) -> usize;

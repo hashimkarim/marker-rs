@@ -58,7 +58,7 @@ fn surya_label(label: &str) -> &'static str {
     }
 }
 
-fn gray_of(image: &Rgb) -> Gray {
+pub fn gray_of(image: &Rgb) -> Gray {
     Gray::from_vec(image.w, image.h, rgb_to_l(image.data.as_flattened()))
 }
 

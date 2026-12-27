@@ -149,9 +149,21 @@ fn skill() -> [Opt; 2] {
     ]
 }
 
+/// Options that Python does not have.
+pub const ADDED: [&str; 1] = ["extract_figures"];
+
+fn added() -> [Opt; 1] {
+    [Opt::new(
+        ADDED[0],
+        Kind::Flag,
+        "Keep the images and drawings of a PDF in the modes 'fast' and 'no_ocr'. Not in the Python version.",
+    )]
+}
+
 fn command(name: &'static str, help: &'static str, argument: &'static str, mut options: Vec<Opt>) -> Command {
     options.extend(skill());
     options.extend(common());
+    options.extend(added());
     options.extend(class_options(&options));
     Command { name, help, has_version: true, argument: Some(argument), options }
 }

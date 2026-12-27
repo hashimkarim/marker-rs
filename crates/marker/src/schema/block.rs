@@ -182,6 +182,8 @@ pub struct Block {
     pub blockquote_level: usize,
     pub heading_level: Option<usize>,
     pub list_indent_level: usize,
+    /// The labels inside a picture that `FigureBuilder` found.
+    pub picture_text: Option<String>,
     pub description: Option<String>,
     pub code: Option<String>,
     /// The anchor of a [`BlockType::Reference`].
@@ -219,6 +221,7 @@ impl Block {
             blockquote_level: 0,
             heading_level: None,
             list_indent_level: 0,
+            picture_text: None,
             description: None,
             code: None,
             reference: String::new(),

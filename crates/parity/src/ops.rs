@@ -93,6 +93,17 @@ fn run(op: &str, args: &Value, a: &[Array]) -> f64 {
             let file = imgops::encode_webp(&Image::from_vec(a[0].shape[1], a[0].shape[0], pixels));
             diff(&file.unwrap_or_default(), &out.u8())
         }
+        "bmp" | "tiff" => {
+            let pixels = a[0].u8().as_chunks::<3>().0.to_vec();
+            let image = Image::from_vec(a[0].shape[1], a[0].shape[0], pixels);
+            let encode = if op == "bmp" { imgops::encode_bmp } else { imgops::encode_tiff };
+            diff(&encode(&image), &out.u8())
+        }
+        "encode" => {
+            let text = String::from_utf8(a[0].u8()).unwrap();
+            let name = args["name"].as_str().unwrap();
+            diff(&marker::output::encode_text(&text, name).unwrap_or_default(), &out.u8())
+        }
         "lanczos" => {
             let pixels = a[0].u8().as_chunks::<3>().0.to_vec();
             let image = Image::from_vec(a[0].shape[1], a[0].shape[0], pixels);

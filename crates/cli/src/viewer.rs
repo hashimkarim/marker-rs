@@ -12,7 +12,7 @@ use marker::config::Setting;
 use marker::ocr::{Models, is_vlm_mode};
 use marker::renderers::{Format, Renderer};
 use marker::schema::{BlockId, BlockType, Document, Method, Polygon};
-use marker::{Result, providers};
+use marker::{Result, output, providers};
 use pyext::{round_n, strip};
 use serde_json::{Map, Value, json};
 
@@ -105,8 +105,8 @@ fn visit(document: &Document, id: BlockId, seen: &mut Vec<BlockId>) {
     }
 }
 
-fn data_url(jpeg: &[u8]) -> String {
-    format!("data:image/jpeg;base64,{}", BASE64_STANDARD.encode(jpeg))
+fn data_url(format: &str, image: &[u8]) -> String {
+    format!("data:image/{format};base64,{}", BASE64_STANDARD.encode(image))
 }
 
 /// The resolution a request asks for.
@@ -244,11 +244,11 @@ impl Viewer {
         let (html, markdown) = (render(Format::Html)?, render(Format::Markdown)?);
         let page_json = render(Format::Json)?.value.map_or(Value::Null, |mut v| v["children"][0].take());
         let chunks = render(Format::Chunks)?.value.map_or(Value::Null, |mut v| v["blocks"].take());
-        let images: Map<String, Value> = markdown
-            .images
-            .iter()
-            .map(|(name, image)| (name.clone(), data_url(&imgops::encode_jpeg(image)).into()))
-            .collect();
+        let image_format = output::image_format().to_lowercase();
+        let mut images = Map::new();
+        for (name, image) in &markdown.images {
+            images.insert(name.clone(), data_url(&image_format, &output::encode_image(image)?).into());
+        }
 
         let scale = (LARGEST_SIDE / picture.w.max(picture.h).max(1) as f64).min(1.0);
         if scale < 1.0 {
@@ -314,7 +314,7 @@ impl Viewer {
             "page_index": number,
             "w": picture.w,
             "h": picture.h,
-            "img": data_url(&imgops::encode_jpeg_quality(&picture, 84)),
+            "img": data_url("jpeg", &imgops::encode_jpeg_quality(&picture, 84)),
             "source": source,
             "mode_used": mode,
             "blocks": blocks,

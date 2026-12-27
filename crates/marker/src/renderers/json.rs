@@ -6,9 +6,9 @@ use soup::{Soup, StrKind};
 
 use super::Renderer;
 use super::html::fill_refs;
-use crate::Result;
 use crate::schema::render::{SectionHierarchy, superscript};
 use crate::schema::{Block, BlockId, BlockOutput, BlockType, Document, Polygon, sanitize_url};
+use crate::{Result, output};
 
 /// A block of the JSON output.
 #[derive(Clone, Debug)]
@@ -131,10 +131,8 @@ impl Renderer {
         let is_image = |id: BlockId| self.settings.extract_images && self.settings.image_blocks.contains(&id.kind);
         let base64 = |id: BlockId| -> Result<Value> {
             let image = self.image(document, id)?;
-            if image.w == 0 || image.h == 0 {
-                return Err(format!("the picture {id} has no area").into());
-            }
-            Ok(encode_base64(&imgops::encode_jpeg(&image)).into())
+            let file = output::encode_image(&image).map_err(|e| format!("picture {id}: {e}"))?;
+            Ok(encode_base64(&file).into())
         };
         let html = fill_refs(&block.html, |id| {
             let Some(child) = block.children.iter().rev().find(|c| c.id.to_string() == id) else { return Ok(None) };

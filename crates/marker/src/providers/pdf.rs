@@ -99,6 +99,15 @@ impl PdfFile {
         Ok(file)
     }
 
+    /// The size of pages in points, and what is drawn on them.
+    pub fn marks(&self, pages: &[usize]) -> Result<Vec<([f64; 2], Vec<pdfium::Mark>)>> {
+        let read = |doc: &Document, i: usize| {
+            let page = doc.page(pages[i])?;
+            Ok(([page.width(), page.height()].map(f64::from), page.marks()?))
+        };
+        cores::each(pages.len(), 4, |_| open(&self.path, self.settings.flatten_pdf), read)
+    }
+
     fn extract_text(&mut self, doc: &Document) -> Result<()> {
         let options = pdftext::Options {
             page_range: Some(self.page_range.clone()),

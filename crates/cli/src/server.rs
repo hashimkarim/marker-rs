@@ -13,7 +13,7 @@ use axum::routing::{get, post};
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use marker::ocr::Models;
-use marker::{Result, log};
+use marker::{Result, log, output};
 use serde_json::{Map, Value, json};
 use tokio::sync::oneshot;
 
@@ -150,11 +150,10 @@ fn convert(mut values: Values, path: &Path, models: &Rc<Models>) -> Result<Value
         config.insert("pdftext_workers".into(), json!(1));
     })?
     .convert(path)?;
-    let images: Map<String, Value> = rendered
-        .images
-        .iter()
-        .map(|(name, image)| (name.clone(), BASE64_STANDARD.encode(imgops::encode_jpeg(image)).into()))
-        .collect();
+    let mut images = Map::new();
+    for (name, image) in &rendered.images {
+        images.insert(name.clone(), BASE64_STANDARD.encode(output::encode_image(image)?).into());
+    }
     Ok(json!({
         "format": format, "output": rendered.text, "images": images, "metadata": rendered.metadata, "success": true,
     }))

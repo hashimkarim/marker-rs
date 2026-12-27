@@ -9,11 +9,13 @@ publish.workspace = true
 [dependencies]
 ab_glyph.workspace = true
 base64.workspace = true
+cores.workspace = true
+encoding_rs.workspace = true
+figures.workspace = true
 ftfy.workspace = true
 imgops.workspace = true
 indra.workspace = true
 office.workspace = true
-cores.workspace = true
 pdfium.workspace = true
 pictures.workspace = true
 markdown.workspace = true
