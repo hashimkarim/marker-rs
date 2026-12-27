@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 use imgops::{Gray, Image, connected_components, ink};
 
-use crate::geometry::{Box4, area, common, gap, grow, height, inside, touches, union, width};
+use crate::geometry::{Box4, area, common, gap, grow, height, hull, inside, touches, union, width};
 use crate::{Figure, Line, Page, Role};
 
 /// The least size of a drawing, in points: more than any letter or bracket.
@@ -24,19 +24,24 @@ const STRAIGHT: f64 = 9.0;
 const CELL: f64 = 4.0;
 /// Parts of one figure are at most this share of the page's height apart.
 const REACH: f64 = 0.09;
+/// Parts that are this close belong together in any case, in points.
+const CLOSE: f64 = 8.0;
 /// The share of the page that the largest drawing of a figure without a
 /// caption has at least.
-const LEAST: f64 = 0.04;
+const LEAST: f64 = 0.035;
 /// The least share of its box, in fifths of its sides, that a drawing crosses.
 const CROSSED: f64 = 0.5;
 /// The share of a table that its letters cover at least.
 const LETTERS: f64 = 0.05;
 /// More of a drawing than this is letters only in noise and in print.
-const PRINT: f64 = 0.15;
+const PRINT: f64 = 0.17;
 /// A drawing without a caption has fewer words in it than a form or a cover.
 const WORDS: usize = 40;
+/// Photos have more ink than rules, as a share of their box.
+const DARK: f64 = 0.3;
+const PHOTO: f64 = 0.15;
 /// The share of the ink of rules and frames that is in no straight line.
-const CURVED: f64 = 0.07;
+const CURVED: f64 = 0.125;
 
 /// What the image of a page shows.
 #[derive(Clone, Debug, Default)]
@@ -50,6 +55,8 @@ pub(crate) struct Ink {
     /// For each row of cells, the ink of drawings, and what of it is part of
     /// no straight line.
     strokes: Option<Image<[u32; 2]>>,
+    /// The area of a pixel, in square points.
+    pixel: f64,
 }
 
 impl Ink {
@@ -59,7 +66,7 @@ impl Ink {
         mask.iter_mut().zip(&image.data).for_each(|(m, v)| *m |= *v < BLACK);
         let mask = Image::from_vec(image.w, image.h, mask);
         let (labels, found) = connected_components(&mask, true);
-        let mut out = Ink::default();
+        let mut out = Ink { pixel: scale[0] * scale[1], ..Ink::default() };
         let mut is_drawing = vec![false; found.len() + 1];
         for (i, c) in found.iter().enumerate() {
             let (x, y) = (c.left as f64 * scale[0], c.top as f64 * scale[1]);
@@ -149,6 +156,15 @@ impl Ink {
         f64::from(sum[1]) / f64::from(sum[0].max(1))
     }
 
+    /// The share of a box that the ink of drawings covers.
+    fn darkness(&self, b: &Box4) -> f64 {
+        let Some(strokes) = &self.strokes else { return 0.0 };
+        let at = |v: f64| (v / CELL) as usize;
+        let rows = at(b[1])..(at(b[3]) + 1).min(strokes.h);
+        let ink = rows.flat_map(|y| &strokes.row(y)[at(b[0])..(at(b[2]) + 1).min(strokes.w)]).map(|c| f64::from(c[0]));
+        ink.sum::<f64>() * self.pixel / area(b).max(1.0)
+    }
+
     /// The share of a box that letters cover.
     fn letters(&self, b: &Box4) -> f64 {
         let is_letter = |s: &&Box4| {
@@ -156,6 +172,61 @@ impl Ink {
             (4.0..24.0).contains(&long) && short >= 1.5 && inside(s, b) > 0.9
         };
         self.specks.iter().filter(is_letter).map(area).sum::<f64>() / area(b).max(1.0)
+    }
+}
+
+impl Ink {
+    /// The rule between two columns may touch a drawing below the text. Cuts
+    /// such a drawing off where the text ends.
+    fn part_from_text(&mut self, lines: &[Line], is_prose: &[bool]) {
+        let Some(cells) = &self.cells else { return };
+        let hull_of = |b: &Box4| {
+            // Not the rule itself, which is one cell wide.
+            let at = |v: f64| (v / CELL) as usize;
+            let rows = at(b[1])..(at(b[3]) + 1).min(cells.h);
+            let filled = |y: usize| {
+                let row = &cells.row(y)[at(b[0])..(at(b[2]) + 1).min(cells.w)];
+                row.iter().filter(|c| **c).count() >= 5
+            };
+            let rows: Vec<usize> = rows.filter(|y| filled(*y)).collect();
+            let (first, last) = (*rows.first()? as f64 * CELL, (*rows.last()? + 1) as f64 * CELL);
+            Some([b[0], first.max(b[1]), b[2], last.min(b[3])])
+        };
+        for d in &mut self.drawings {
+            let text = lines.iter().zip(is_prose).filter(|(l, p)| **p && l.role == Role::Body && l.long_words >= 4);
+            let text: Vec<&Box4> = text.map(|l| &l.0.bbox).filter(|b| inside(b, d) > 0.8).collect();
+            let Some(text) = hull(text.iter().copied()).filter(|_| text.len() >= 4) else { continue };
+            let parts = [[d[0], text[3], d[2], d[3]], [d[0], d[1], d[2], text[1]]];
+            let parts = parts.iter().filter(|p| height(p) >= SHORT).filter_map(hull_of);
+            if let Some(part) = parts.max_by(|a, b| height(a).total_cmp(&height(b))) {
+                *d = part;
+            }
+        }
+    }
+
+    /// Whether a drawing is made of rules with letters between them.
+    fn is_ruled(&self, b: &Box4) -> bool {
+        let (letters, curved) = (self.letters(b), self.curved(b));
+        (letters > LETTERS && curved < CURVED || letters > 0.6 * LETTERS && curved < 0.3 * CURVED)
+            && self.darkness(b) < DARK
+    }
+
+    /// A figure with all the ink in its zone that no other figure has.
+    fn fill(&self, zone: &Box4, own: Option<Box4>, found: &[Option<Box4>], n: usize, lines: &[Line]) -> Option<Box4> {
+        let is_free = |b: &Box4| {
+            let has = |(i, f): (usize, &Option<Box4>)| i != n && f.is_some_and(|f| inside(b, &f) > 0.5);
+            inside(b, zone) > 0.9 && !found.iter().enumerate().any(has)
+        };
+        let marks: Vec<&Box4> = self.drawings.iter().chain(&self.specks).filter(|b| is_free(b)).collect();
+        // Letters that were read are no drawing.
+        let drawn = marks.iter().filter(|m| !lines.iter().any(|l| inside(m, &l.bbox) > 0.5)).count();
+        if own.is_none() && (drawn < 20 || 2 * drawn < marks.len()) {
+            return None;
+        }
+        // Dust is alone.
+        let is_dust =
+            |m: &Box4| width(m).max(height(m)) < 12.0 && marks.iter().filter(|o| gap(o, m) < 10.0).count() < 4;
+        hull(marks.iter().copied().filter(|m| !is_dust(m)).chain(own.as_ref()))
     }
 }
 
@@ -190,19 +261,80 @@ impl Page {
                 && words as f64 >= 4.5 * rows
                 && words as f64 * 330.0 > 0.35 * area
         };
-        self.lines.iter().map(|l| l.role == Role::Body && is_dense(l) || l.role == Role::Caption).collect()
+        self.lines
+            .iter()
+            .map(|l| l.role == Role::Body && is_dense(l) || matches!(l.role, Role::Caption | Role::TableName))
+            .collect()
+    }
+
+    /// Whether a large drawing beside a figure is another one, which has no
+    /// caption that could be read: the caption is not below the middle of both.
+    fn is_other_figure(&self, d: &Box4, f: &Box4, caption: &Box4, all: &[Box4], owners: &[Option<usize>]) -> bool {
+        let is_large = |b: &Box4| area(b) >= LEAST * self.area();
+        let is_level = |b: &Box4| common((b[1], b[3]), (f[1], f[3])) > 0.5 * height(b).min(height(f));
+        if !is_large(d) || !is_large(f) || !is_level(d) || common((d[0], d[2]), (caption[0], caption[2])) > 0.0 {
+            return false;
+        }
+        let beside = all.iter().zip(owners).filter(|(b, o)| o.is_none() && is_level(b)).map(|b| b.0);
+        let row = beside.fold(*f, |a, b| union(&a, b));
+        let middle = |b: &Box4| b[0].midpoint(b[2]);
+        (middle(&row) - middle(caption)).abs() > 0.1 * width(&row)
+    }
+
+    /// The space between a caption and the text above it, as wide as its column.
+    fn zone(&self, caption: &Box4, flow: &[Box4], tables: &[Box4], others: &[Box4]) -> Option<Box4> {
+        let content = hull(self.lines.iter().map(|l| &l.bbox).chain(others))?;
+        let headings = self.lines.iter().filter(|l| l.role == Role::Heading || self.is_header(l)).map(|l| &l.bbox);
+        let ends: Vec<&Box4> = flow.iter().chain(headings).chain(tables).filter(|l| l[3] <= caption[1] + 3.0).collect();
+        // A column of text beside it ends it at its sides.
+        let mut out = [content[0], 0.0, content[2], caption[1]];
+        let top = |b: &Box4| {
+            let over = ends.iter().filter(|l| common((l[0], l[2]), (b[0], b[2])) > 0.0);
+            over.map(|l| l[3]).fold(0.0, f64::max)
+        };
+        let least = caption[1] - top(caption);
+        for l in ends.iter().chain(&flow.iter().collect::<Vec<_>>()) {
+            if common((l[1], l[3]), (caption[1] - 0.7 * least, caption[1])) > 0.0 {
+                if l[0] >= caption[2] {
+                    out[2] = out[2].min(l[0]);
+                } else if l[2] <= caption[0] {
+                    out[0] = out[0].max(l[2]);
+                }
+            }
+        }
+        // Another figure or caption beside it has its own space.
+        for o in others.iter().filter(|o| common((o[1], o[3]), (caption[1] - 0.7 * least, caption[3] + 12.0)) > 0.0) {
+            if o[0] >= caption[2] {
+                out[2] = out[2].min(o[0]);
+            } else if o[2] <= caption[0] {
+                out[0] = out[0].max(o[2]);
+            }
+        }
+        out[1] = top(&out).max(if self.lines.iter().any(|l| self.is_header(l)) { 0.08 * self.size[1] } else { 0.0 });
+        (height(&out) >= 60.0 && width(&out) >= 60.0).then_some(out)
+    }
+
+    fn is_header(&self, l: &Line) -> bool {
+        l.bbox[3] < 0.1 * self.size[1] && (l.role == Role::Other || l.words >= 3)
+    }
+
+    /// Whether a drawing is the frame of a cover, with a title in it.
+    fn is_cover(&self, b: &Box4) -> bool {
+        let title = self.lines.iter().filter(|l| l.role == Role::Heading && inside(&l.bbox, b) > 0.8);
+        area(b) > 0.3 * self.area() && title.map(|l| l.long_words).sum::<usize>() >= 3
     }
 
     pub(crate) fn scan_figures(mut self) -> Vec<Figure> {
-        let ink = self.ink.take().unwrap_or_default();
+        let mut ink = self.ink.take().unwrap_or_default();
         let unit = self.unit();
         self.size = self.size.map(|v| v / unit);
         self.lines.iter_mut().for_each(|l| l.bbox = l.bbox.map(|v| v / unit));
         let mut is_prose = self.prose();
+        ink.part_from_text(&self.lines, &is_prose);
         // What was read over a drawing is no paragraph.
         for (line, is_prose) in self.lines.iter().zip(&mut is_prose) {
             let is_over = |d: &Box4| inside(&line.bbox, d) > 0.6 && ink.crossed(d) > CROSSED;
-            *is_prose &= line.role == Role::Caption || !ink.drawings.iter().any(is_over);
+            *is_prose &= matches!(line.role, Role::Caption | Role::TableName) || !ink.drawings.iter().any(is_over);
         }
         let flow: Vec<Box4> = self.lines.iter().zip(&is_prose).filter(|l| *l.1).map(|l| l.0.bbox).collect();
         let adds_flow = |small: &[&Box4], large: &Box4| {
@@ -214,77 +346,176 @@ impl Page {
                 |l: &Line| matches!(l.role, Role::Table | Role::Body | Role::Heading) && inside(d, &l.bbox) > 0.8;
             area(d) < 0.015 * self.area() && self.lines.iter().any(is_around)
         };
-        let mut clusters: Vec<Box4> = ink.drawings.iter().filter(|d| !is_print(d)).copied().collect();
-        let reach = REACH * self.size[1];
-        let mut i = 0;
-        while i < clusters.len() {
-            let partner = (0..clusters.len()).find(|&j| {
-                let (a, b) = (&clusters[i], &clusters[j]);
-                i != j && (touches(a, b) || gap(a, b) <= reach) && !adds_flow(&[a, b], &union(a, b))
-            });
-            match partner {
-                Some(j) => {
-                    clusters[i] = union(&clusters[i], &clusters[j]);
-                    clusters.remove(j);
-                    i = 0;
+        let mut drawings: Vec<Box4> = ink.drawings.iter().filter(|d| !is_print(d)).copied().collect();
+        let is_large = |b: &Box4| area(b) >= LEAST * self.area();
+        // Joins what is near, the nearest first. Large drawings stay apart if told
+        // so, also when small ones lie between them.
+        let join = |parts: &[Box4], reach: f64, keeps_large: bool| {
+            let mut out = parts.to_vec();
+            loop {
+                let mut best: Option<(f64, usize, usize)> = None;
+                for (i, a) in out.iter().enumerate() {
+                    for (j, b) in out.iter().enumerate().skip(i + 1) {
+                        let far = if touches(a, b) { 0.0 } else { gap(a, b) };
+                        let whole = union(a, b);
+                        let is_apart = || {
+                            let meets =
+                                |c: &Box4| is_large(c) && touches(c, &whole) && !touches(c, a) && !touches(c, b);
+                            keeps_large && far > CLOSE && (is_large(a) && is_large(b) || out.iter().any(meets))
+                        };
+                        if far <= reach && best.is_none_or(|b| far < b.0) && !is_apart() && !adds_flow(&[a, b], &whole)
+                        {
+                            best = Some((far, i, j));
+                        }
+                    }
                 }
-                None => i += 1,
+                let Some((_, i, j)) = best else { break };
+                out[i] = union(&out[i], &out[j]);
+                out.remove(j);
+            }
+            out
+        };
+        let names = self.captions();
+        // What stands below the name of a table is one.
+        let titles: Vec<Box4> = self.lines.iter().filter(|l| l.role == Role::TableName).map(|l| l.bbox).collect();
+        let is_titled = |c: &Box4| {
+            let is_above = |n: &&Box4| {
+                ((-6.0..45.0).contains(&(c[1] - n[3])) || inside(n, c) > 0.8 && n[3] < c[1] + 0.3 * height(c))
+                    && common((n[0], n[2]), (c[0], c[2])) > 0.5 * width(n).min(width(c))
+            };
+            titles.iter().any(|n| is_above(&n))
+        };
+        let tables: Vec<Box4> = join(&drawings, CLOSE, false).into_iter().filter(is_titled).collect();
+        drawings.retain(|d| !tables.iter().any(|t| inside(d, t) > 0.9));
+
+        let drawings = join(&drawings, CLOSE, false);
+        // Every drawing goes to the caption below it, if no text is between.
+        let mut owners: Vec<Option<usize>> = vec![None; drawings.len()];
+        let mut found: Vec<Option<Box4>> = vec![None; names.len()];
+        for from_above in [true, false] {
+            let is_free: Vec<bool> = found.iter().map(Option::is_none).collect();
+            for (d, owner) in drawings.iter().zip(&mut owners).filter(|d| d.1.is_none()) {
+                let distance = |c: &Box4| {
+                    if inside(c, d) > 0.8 {
+                        return Some(0.0);
+                    }
+                    let is_below = c[1] >= d[3] - 6.0;
+                    let across = common((d[0], d[2]), (c[0], c[2])) > 0.3 * width(d).min(width(c));
+                    let level = common((d[1], d[3]), (c[1], c[3])) > 0.3 * height(d).min(height(c));
+                    let fits = if from_above { is_below && across } else { across || level };
+                    (fits && gap(d, c) < 0.2 * self.size[1] && !adds_flow(&[d, c], &union(d, c))).then(|| gap(d, c))
+                };
+                let near = names.iter().enumerate().filter(|n| is_free[n.0]);
+                let near = near.filter_map(|(n, c)| Some((n, distance(&c.1)?)));
+                if let Some((n, _)) = near.min_by(|a, b| a.1.total_cmp(&b.1)) {
+                    *owner = Some(n);
+                    found[n] = Some(found[n].map_or(*d, |b| union(&b, d)));
+                }
+            }
+            // The other parts of these figures, the nearest first.
+            loop {
+                let mut best: Option<(f64, usize, usize)> = None;
+                for (i, d) in drawings.iter().enumerate().filter(|d| owners[d.0].is_none()) {
+                    for (n, f) in found.iter().enumerate() {
+                        let Some(f) = f else { continue };
+                        let far = gap(d, f);
+                        let is_part = far < 0.15 * self.size[1]
+                            && best.is_none_or(|b| far < b.0)
+                            && !adds_flow(&[d, f], &union(d, f))
+                            && !(far > CLOSE && self.is_other_figure(d, f, &names[n].1, &drawings, &owners));
+                        if is_part {
+                            best = Some((far, i, n));
+                        }
+                    }
+                }
+                let Some((_, i, n)) = best else { break };
+                owners[i] = Some(n);
+                found[n] = found[n].map(|b| union(&b, &drawings[i]));
+            }
+        }
+        let has_size = |b: &Box4| width(b) >= 24.0 && height(b) >= 24.0;
+        // Faint drawings and photos leave no connected ink, but a caption with
+        // space above it.
+        for (n, (_, caption)) in names.iter().enumerate() {
+            let others = names.iter().map(|c| Some(c.1)).chain(found.iter().copied()).enumerate();
+            let others = others.filter(|(i, _)| i % names.len() != n);
+            let others: Vec<Box4> = others.filter_map(|(_, b)| b).collect();
+            let Some(zone) = self.zone(caption, &flow, &tables, &others) else { continue };
+            let is_faint = found[n].is_none_or(|b| area(&b) < 0.2 * area(&zone));
+            for (i, d) in drawings.iter().enumerate() {
+                let Some(own) = found[n].filter(|_| owners[i].is_none() && inside(d, &zone) > 0.9) else { continue };
+                if !self.is_other_figure(d, &own, caption, &drawings, &owners) {
+                    owners[i] = Some(n);
+                    found[n] = Some(union(&own, d));
+                }
+            }
+            if is_faint {
+                found[n] = ink.fill(&zone, found[n], &found, n, &self.lines);
+            }
+            // What was read there belongs to the figure, too.
+            if let Some(own) = found[n] {
+                let is_free = |b: &Box4| {
+                    !found.iter().enumerate().any(|(i, f)| i != n && f.is_some_and(|f| touches(&f, b)))
+                        && !drawings.iter().zip(&owners).any(|(d, o)| o.is_none() && touches(d, b))
+                };
+                let labels = self
+                    .lines
+                    .iter()
+                    .zip(&is_prose)
+                    .filter(|l| !l.1 && l.0.words >= 2 && l.0.long_words > 0 && height(&l.0.bbox) < 30.0)
+                    .map(|l| l.0.bbox);
+                let labels = labels.filter(|b| inside(b, &zone) > 0.9 && b[1] > own[1] && is_free(b));
+                found[n] = Some(labels.fold(own, |a, b| union(&a, &b)));
             }
         }
         let mut out: Vec<Figure> = Vec::new();
-        for (block, caption) in self.captions() {
-            let around = |c: &&Box4| inside(&caption, c) > 0.8;
-            let near = |c: &&Box4| {
-                let is_beside = common((c[0], c[2]), (caption[0], caption[2])) > 0.3 * width(c).min(width(&caption));
-                let is_level = common((c[1], c[3]), (caption[1], caption[3])) > 0.3 * height(c).min(height(&caption));
-                (is_beside || is_level) && !adds_flow(&[c, &caption], &union(c, &caption))
-            };
-            let distance = |c: &Box4| {
-                // A caption stands below its figure more often than above.
-                gap(c, &caption) + if c[1] >= caption[3] - 6.0 { 30.0 } else { 0.0 }
-            };
-            let free: Vec<Box4> = clusters.iter().filter(|c| !out.iter().any(|f| f.bbox == **c)).copied().collect();
-            let own = free.iter().find(around).or_else(|| {
-                free.iter()
-                    .filter(near)
-                    .filter(|c| distance(c) < 0.2 * self.size[1])
-                    .min_by(|a, b| distance(a).total_cmp(&distance(b)))
-            });
-            if let Some(own) = own.filter(|c| width(c) >= 24.0 && height(c) >= 24.0) {
-                out.push(Figure { bbox: *own, labels: Vec::new(), is_image: false, caption: Some(block) });
+        for ((block, _), bbox) in names.iter().zip(&found) {
+            if let Some(bbox) = bbox.filter(has_size) {
+                out.push(Figure { bbox, labels: Vec::new(), is_image: false, caption: Some(*block) });
             }
         }
-        // The other parts of these figures.
-        clusters.retain(|c| !out.iter().any(|f| f.bbox == *c));
-        for figure in &mut out {
-            while let Some(i) = clusters.iter().position(|c| {
-                gap(c, &figure.bbox) < 0.15 * self.size[1] && !adds_flow(&[c, &figure.bbox], &union(c, &figure.bbox))
-            }) {
-                figure.bbox = union(&figure.bbox, &clusters.remove(i));
-            }
-        }
+        let rest: Vec<Box4> = drawings.iter().zip(&owners).filter(|d| d.1.is_none()).map(|d| *d.0).collect();
+        let clusters = join(&rest, REACH * self.size[1], true);
+        let groups = join(&rest, REACH * self.size[1], false);
+        let ruled: Vec<Box4> = clusters.iter().filter(|c| ink.is_ruled(c)).copied().collect();
         for c in &clusters {
-            let largest = ink.drawings.iter().filter(|d| inside(d, c) > 0.9).map(area).fold(0.0, f64::max);
+            // A photo leaves many small pieces.
+            let parts = if ink.darkness(c) > PHOTO { &drawings } else { &ink.drawings };
+            let largest = parts.iter().filter(|d| inside(d, c) > 0.9).map(area).fold(0.0, f64::max);
             let letters = ink.letters(c);
-            let is_ruled = letters > LETTERS && ink.curved(c) < CURVED;
+            let is_ruled = ink.is_ruled(c);
             // Handwriting, whose letters are connected.
             let is_written = self.lines.iter().any(|l| l.role == Role::Body && inside(c, &l.bbox) > 0.8);
-            let words = self.lines.iter().filter(|l| inside(&l.bbox, c) > 0.5).map(|l| l.long_words).sum::<usize>();
-            let is_drawing = largest >= LEAST * self.area()
+            // The parts of a form are apart, too.
+            let whole = groups.iter().find(|g| inside(c, g) > 0.9).unwrap_or(c);
+            let is_text =
+                |l: &&Line| inside(&l.bbox, whole) > 0.5 && !ruled.iter().any(|r| r != c && inside(&l.bbox, r) > 0.5);
+            let words = self.lines.iter().filter(is_text).map(|l| l.long_words).sum::<usize>();
+            // Several small charts.
+            let panels = drawings.iter().filter(|d| inside(d, c) > 0.9 && area(d) > 0.01 * self.area());
+            let is_group = panels.filter(|d| ink.crossed(d) > CROSSED && ink.letters(d) < LETTERS).count() >= 3;
+            let is_drawing = (largest >= LEAST * self.area() || is_group)
                 && ink.crossed(c) >= CROSSED
                 && letters < PRINT
+                && (letters < 0.9 * PRINT || words < 10)
                 && !is_ruled
                 && !is_written
-                && words < WORDS;
+                && words < WORDS
+                && !is_titled(c)
+                && !self.is_cover(c);
             if is_drawing && !out.iter().any(|f| f.bbox == *c) {
                 out.push(Figure { bbox: *c, labels: Vec::new(), is_image: false, caption: None });
             }
         }
         // Headers and footers belong to no figure.
         let headers: Vec<Box4> = self.lines.iter().filter(|l| l.role == Role::Other).map(|l| l.bbox).collect();
-        let specks: Vec<&Box4> = ink.specks.iter().filter(|s| !headers.iter().any(|h| inside(s, h) > 0.5)).collect();
-        let names = self.captions();
-        for figure in &mut out {
+        let is_free = |s: &&Box4| !headers.iter().chain(&flow).any(|h| inside(s, h) > 0.5);
+        let specks: Vec<&Box4> = ink.specks.iter().filter(is_free).collect();
+        let others: Vec<Box4> = out.iter().map(|f| f.bbox).collect();
+        for (i, figure) in out.iter_mut().enumerate() {
+            let is_free_of = |b: &Box4, own: &Box4| {
+                !others.iter().enumerate().any(|(j, o)| i != j && touches(b, o) && !touches(own, o))
+            };
             let caption = names.iter().find(|c| Some(c.0) == figure.caption).map(|c| c.1);
             // What is between a figure and its caption is part of the figure.
             if let Some(c) = caption.filter(|c| c[1] >= figure.bbox[3]) {
@@ -300,7 +531,11 @@ impl Page {
                 for speck in &specks {
                     let wider = union(&figure.bbox, speck);
                     let is_free = caption.is_none_or(|c| inside(&c, &figure.bbox) > 0.8 || !touches(&wider, &c));
-                    if gap(speck, &start) < 8.0 && is_free && !adds_flow(&[&figure.bbox], &wider) {
+                    if gap(speck, &start) < 8.0
+                        && is_free
+                        && is_free_of(&wider, &figure.bbox)
+                        && !adds_flow(&[&figure.bbox], &wider)
+                    {
                         figure.bbox = wider;
                     }
                 }
@@ -404,6 +639,57 @@ mod tests {
         let frame = || Sheet::new().grid([100.0, 100.0, 500.0, 700.0], 1);
         assert_eq!(frame().figures(Vec::new()), []);
         assert_eq!(frame().figures(vec![line([150.0, 710.0, 450.0, 722.0], Role::Caption, 6, 1)]).len(), 1);
+    }
+
+    fn four_plots() -> Sheet {
+        let places = [[60.0, 100.0], [320.0, 100.0], [60.0, 400.0], [320.0, 400.0]];
+        places.into_iter().fold(Sheet::new(), |sheet, [x, y]| {
+            sheet.grid([x, y, x + 220.0, y + 220.0], 5).stroke([x, y + 200.0], [x + 210.0, y + 10.0])
+        })
+    }
+
+    #[test]
+    fn four_plots_are_four_figures() {
+        assert_eq!(four_plots().figures(Vec::new()).len(), 4);
+        // Only one of the captions could be read.
+        let caption = line([80.0, 326.0, 150.0, 336.0], Role::Caption, 2, 1);
+        let found = four_plots().figures(vec![caption]);
+        assert_eq!(found.len(), 4);
+        let named: Vec<&Figure> = found.iter().filter(|f| f.caption.is_some()).collect();
+        assert!(named.len() == 1 && named[0].bbox[2] < 300.0 && named[0].bbox[3] < 340.0, "{named:?}");
+    }
+
+    #[test]
+    fn a_caption_below_the_middle_of_all_joins_them() {
+        let caption = line([100.0, 640.0, 500.0, 652.0], Role::Caption, 12, 1);
+        let found = four_plots().figures(vec![caption]);
+        assert_eq!(found.len(), 1);
+        assert!(found[0].bbox[0] <= 60.0 && found[0].bbox[1] <= 100.0 && found[0].bbox[2] >= 540.0);
+    }
+
+    #[test]
+    fn a_table_with_a_name_is_no_figure() {
+        let name = line([200.0, 80.0, 400.0, 92.0], Role::TableName, 5, 0);
+        assert_eq!(plot().figures(vec![name]), []);
+    }
+
+    #[test]
+    fn the_frame_of_a_cover_is_no_figure() {
+        let cover = || Sheet::new().grid([60.0, 60.0, 540.0, 740.0], 1).stroke([70.0, 100.0], [500.0, 700.0]);
+        assert_eq!(cover().figures(Vec::new()).len(), 1);
+        assert_eq!(cover().figures(vec![line([150.0, 200.0, 450.0, 220.0], Role::Heading, 5, 0)]), []);
+    }
+
+    #[test]
+    fn a_stippled_drawing_needs_a_caption() {
+        let dots = || {
+            let places = (0..400).map(|i| (150.0 + f64::from(i % 20) * 12.0, 200.0 + f64::from(i / 20) * 9.0));
+            places.fold(Sheet::new(), |sheet, (x, y)| sheet.stroke([x, y], [x + 4.0, y + 2.0]))
+        };
+        assert_eq!(dots().figures(Vec::new()), []);
+        let found = dots().figures(vec![line([150.0, 400.0, 400.0, 412.0], Role::Caption, 6, 1)]);
+        assert_eq!(found.len(), 1);
+        assert!(found[0].bbox[0] <= 150.0 && found[0].bbox[1] <= 200.0 && found[0].bbox[3] >= 370.0);
     }
 
     #[test]

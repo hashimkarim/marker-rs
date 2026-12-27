@@ -56,12 +56,53 @@ fn is_figure_caption(text: &str, strictly: bool) -> bool {
     MISREAD.is_match(text) || if strictly { STRICT.is_match(text) } else { START.is_match(text) }
 }
 
+/// Whether a text starts as the caption of a table does: "TABLE IV.-"
+fn is_table_caption(text: &str) -> bool {
+    regex!(
+        START,
+        r"(?i)^~*(?:supplementary~+)?(?:table|tabelle|tableau|tabla)~*(?:[a-z]{0,2}[-.]?\p{Nd}+|[ivxl]+|[a-z])(?:[.:|—–-]|~|\z|\n)"
+    );
+    START.is_match(text)
+}
+
+/// Whether a line of a scan starts as the caption of a figure does, with the
+/// mistakes that text recognition makes: "FJOURE 13.-", "FIGU RE g.-".
+fn is_misread_caption(text: &str) -> bool {
+    regex!(NUMBER, r"^(?:\S{0,2}\p{Nd}\S{0,2}?|[^\s.,:_-]{1,2})~*[.,:_-]");
+    regex!(SHORT, r"(?i)^~*[fp][il1!j]g[.,]~*[/!\p{Nd}][/!\p{Nd}]?[a-z]?[.,:]");
+    // "Haure 8.- Variation": a number with such a dash follows no other word.
+    regex!(DASHED, r"^[^\sTt]\S{3,7}~+\p{Nd}{1,3}[a-z]?\.[-–—]");
+    if SHORT.is_match(text) || DASHED.is_match(text) {
+        return true;
+    }
+    // The word may be in two parts, and end where its sixth letter does.
+    let mut word = String::new();
+    let mut rest = text.trim_start_matches(|c: char| !c.is_alphanumeric()).chars();
+    while word.chars().count() < 6 {
+        match rest.next() {
+            Some(c) if c.is_whitespace() => {}
+            Some(c) => word.extend(c.to_uppercase()),
+            None => return false,
+        }
+    }
+    let same = word.chars().zip("FIGURE".chars()).filter(|(a, b)| a == b).count();
+    let rest = rest.as_str();
+    same >= 4 && rest.starts_with(char::is_whitespace) && NUMBER.is_match(rest.trim_start())
+}
+
+/// Whether a line of a scan is the name of a table: "TABLE 1V.-English units".
+fn is_table_name(text: &str) -> bool {
+    regex!(NAME, r"(?i)^~*tab[l1i]e~*[\p{Nd}ivxl!]{1,5}[a-z]?~*(?:[.,:—–-]|\z)");
+    NAME.is_match(text)
+}
+
 fn role(kind: BlockType, text: &str) -> Role {
     use BlockType::*;
     let words = split_ws(text).count();
     match kind {
         Caption if is_figure_caption(text, false) => Role::Caption,
         Text | TextInlineMath | SectionHeader | Footnote if is_figure_caption(text, true) => Role::Caption,
+        Caption | Text | TextInlineMath | SectionHeader | Footnote if is_table_caption(text) => Role::TableName,
         SectionHeader => Role::Heading,
         PageHeader | PageFooter | Footnote | Caption => Role::Other,
         Table | TableOfContents | Form | Equation => Role::Table,
@@ -83,7 +124,10 @@ fn scan_role(kind: BlockType, text: &str, bbox: &[f64; 4], size: [f64; 2]) -> Ro
     let words = split_ws(text).count();
     let in_margin =
         bbox[3] < 0.12 * size[1] || bbox[1] > 0.9 * size[1] || bbox[0] > 0.85 * size[0] || bbox[2] < 0.15 * size[0];
+    // The end of a sentence: "as shown in", "figure 3."
+    regex!(SENTENCE, r"^~*figure~+\S+~*\z");
     match role(kind, text) {
+        Role::Caption if SENTENCE.is_match(text) => Role::Body,
         // The number of the figure in the header of its page.
         Role::Caption if words <= 3 && in_margin => Role::Other,
         Role::Body | Role::Label | Role::Heading | Role::Other if NAMED.is_match(text) => Role::Caption,
@@ -123,11 +167,13 @@ impl FigureBuilder {
                 illustrated.push(i);
             }
             for mut figure in found {
+                // The caption may be a line of another block.
+                figure.caption = figure.caption.filter(|c| *c < texts.len());
                 if figure.is_image {
                     let image = document.page_image(&document.pages[i], false)?;
-                    let flow = lines
-                        .iter()
-                        .filter(|l| matches!(l.role, Role::Body | Role::Heading | Role::Caption | Role::Other));
+                    let flow = lines.iter().filter(|l| {
+                        matches!(l.role, Role::Body | Role::Heading | Role::Caption | Role::Other | Role::TableName)
+                    });
                     let flow: Vec<_> = flow.map(|l| l.bbox).collect();
                     figure.bbox = figures::trim(&image, size, &figure.bbox, &flow);
                 }
@@ -255,7 +301,36 @@ fn texts(
     for (n, block) in blocks.iter_mut().enumerate() {
         split_caption(n, block, &mut lines, &own);
     }
+    if is_scan {
+        name_lines(&mut blocks, &mut lines, &own);
+    }
     (blocks, lines, own)
+}
+
+/// Finds the captions in a scan that the layout has in tables, in paragraphs
+/// or in no block. These get a number of their own, after those of the blocks.
+fn name_lines(blocks: &mut [Text], lines: &mut [Line], own: &[OwnLine]) {
+    let mut next = blocks.len();
+    for l in 0..lines.len() {
+        let is_caption = !strip(&own[l].text).starts_with("figure") && is_figure_caption(&own[l].text, true)
+            || is_misread_caption(&own[l].text);
+        let is_name = is_table_name(&own[l].text);
+        if !(is_caption || is_name) || matches!(lines[l].role, Role::Caption | Role::TableName) {
+            continue;
+        }
+        let n = lines[l].block;
+        let is_first = |o: &Line| o.block != n || o.bbox[1] >= lines[l].bbox[1] - 2.0;
+        let is_whole = n < blocks.len() && blocks[n].id.kind != BlockType::Table && lines.iter().all(is_first);
+        let role = if is_caption { Role::Caption } else { Role::TableName };
+        if is_whole && blocks[n].role != Role::Caption && lines.iter().filter(|o| o.block == n).count() <= CAPTION_LINES
+        {
+            blocks[n].role = role;
+            lines.iter_mut().filter(|o| o.block == n).for_each(|o| o.role = role);
+        } else {
+            (lines[l].role, lines[l].block) = (role, next);
+            next += 1;
+        }
+    }
 }
 
 fn long_words(text: &str) -> usize {
@@ -410,7 +485,7 @@ fn reading_position(page: &Page, texts: &[Text], bbox: &[f64; 4]) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_figure_caption, without_labels};
+    use super::{is_figure_caption, is_misread_caption, is_table_name, without_labels};
 
     #[test]
     fn captions_of_figures() {
@@ -424,6 +499,26 @@ mod tests {
             !["Figure 5 shows it", "Table 2: Title", "Configure 5.-", "Measure 8.- It"].iter().any(|t| is_strict(t))
         );
         assert!(is_figure_caption("Figure 5 Title", false));
+    }
+
+    #[test]
+    fn captions_that_were_misread() {
+        let read = [
+            "FJOURE 13.-Fuel sprays",
+            "FIGU RE g.-Cross",
+            "I?imme 10.- Variation",
+            "FIG UHE g.- Continued",
+            "'FIGURE S.-Dimensions",
+            "fig. 2. R. P. M.",
+        ];
+        assert!(read.iter().all(|t| is_misread_caption(t)));
+        assert!(
+            !["FIGURES of merit. They", "figure 5 shows it", "Future work. It", "fig", "FIGURE"]
+                .iter()
+                .any(|t| is_misread_caption(t))
+        );
+        assert!(["TABLE 1V.-English", "TABLE I."].iter().all(|t| is_table_name(t)));
+        assert!(!["Table 5 shows", "Tables. A"].iter().any(|t| is_table_name(t)));
     }
 
     #[test]

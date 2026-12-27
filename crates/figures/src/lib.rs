@@ -29,6 +29,8 @@ pub enum Role {
     Caption,
     /// Part of another caption, a footnote, or a header or footer.
     Other,
+    /// The caption of a table.
+    TableName,
     /// Part of a table or an equation. The layout also takes the numbers at
     /// the axes of a plot for one.
     Table,
@@ -105,7 +107,7 @@ const CELL: f64 = 2.0;
 /// A mark that covers this much of the page is its background.
 const BACKGROUND: f64 = 0.8;
 /// The roles of text that is not in a table.
-const TEXT: [Role; 5] = [Role::Body, Role::Heading, Role::Caption, Role::Other, Role::Label];
+const TEXT: [Role; 6] = [Role::Body, Role::Heading, Role::Caption, Role::Other, Role::TableName, Role::Label];
 
 fn is_white(color: &[u8; 4]) -> bool {
     color[3] < 13 || color[..3].iter().all(|c| *c >= 250)
@@ -130,6 +132,47 @@ pub fn drop_repeated(pages: &mut [Page]) {
         let often = |m: &Mark| if m.is_image { 2 } else { 3 };
         page.marks.retain(|m| seen[&key(m)] < often(m) || !is_marginal(&m.bbox));
     }
+}
+
+/// Whether a mark is as small as the head of an arrow, and filled.
+fn is_head(m: &Mark) -> bool {
+    let (w, h) = (width(&m.bbox), height(&m.bbox));
+    !m.is_image && m.is_slanted && m.fill.is_some() && w.min(h) >= 1.5 && (3.0..14.0).contains(&w.max(h))
+}
+
+fn is_thin(b: &Box4) -> bool {
+    width(b).min(height(b)) <= 3.0 && width(b).max(height(b)) >= 5.0
+}
+
+/// The arrows: heads with a line that ends at them.
+fn arrows<'a>(marks: &[&'a Mark]) -> Vec<(&'a Mark, &'a Mark)> {
+    let lines: Vec<&&Mark> = marks.iter().filter(|m| !m.is_image && m.stroke.is_some() && !is_head(m)).collect();
+    // Points in a plot are as small, and very many.
+    let heads: Vec<&&Mark> = marks.iter().filter(|m| is_head(m)).collect();
+    if heads.len() > 200 {
+        return Vec::new();
+    }
+    let line = |head: &Mark| {
+        let is_end = |l: &&&&Mark| {
+            let (b, h) = (&l.bbox, &head.bbox);
+            (is_thin(b) || l.is_connector || l.is_slanted)
+                && width(b).max(height(b)) >= 5.0
+                && gap(b, h) < 2.0
+                && inside(b, h) < 0.8
+                && (b[0] >= h[0] - 1.0 || b[2] <= h[2] + 1.0 || b[1] >= h[1] - 1.0 || b[3] <= h[3] + 1.0)
+        };
+        lines.iter().find(is_end).map(|l| **l)
+    };
+    heads.into_iter().filter_map(|h| Some((*h, line(h)?))).collect()
+}
+
+/// Whether marks are the points of a plot: many of one size.
+fn has_points(marks: &[&Mark]) -> bool {
+    let mut sizes: HashMap<[i64; 2], usize> = HashMap::new();
+    for m in marks.iter().filter(|m| is_head(m)) {
+        *sizes.entry([width(&m.bbox), height(&m.bbox)].map(|v| (2.0 * v).round() as i64)).or_default() += 1;
+    }
+    sizes.values().copied().max().is_some_and(|n| n >= 15)
 }
 
 /// The charts whose bars are among the marks: boxes as wide as each other, on
@@ -180,6 +223,40 @@ fn separate_photos<'a>(marks: &[&'a Mark]) -> Vec<Vec<&'a Mark>> {
             Some(i) => out[i].push(mark),
             None => return vec![whole],
         }
+    }
+    out
+}
+
+/// Tells figures apart that touch and have captions side by side.
+fn separate_named<'a>(marks: &[&'a Mark], captions: &[(usize, Box4)]) -> Vec<Vec<&'a Mark>> {
+    let whole = marks.to_vec();
+    let Some(bbox) = hull(marks.iter().map(|m| &m.bbox)) else { return Vec::new() };
+    let is_near = |c: &&Box4| {
+        let is_level = gap(c, &bbox) < 40.0 && (c[1] >= bbox[3] - 6.0 || c[3] <= bbox[1] + 6.0);
+        is_level && common((c[0], c[2]), (bbox[0], bbox[2])) > 0.6 * width(c)
+    };
+    let mut own: Vec<&Box4> = captions.iter().map(|c| &c.1).filter(is_near).collect();
+    own.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    let is_row = own.windows(2).all(|w| w[1][0] > w[0][2] && common((w[0][1], w[0][3]), (w[1][1], w[1][3])) > 0.0);
+    if own.len() < 2 || !is_row {
+        return vec![whole];
+    }
+    // The cut goes through a gap between the captions, or near it.
+    let mut out: Vec<Vec<&Mark>> = vec![whole];
+    for pair in own.windows(2) {
+        let (from, to) = (pair[0][0].midpoint(pair[0][2]), pair[1][0].midpoint(pair[1][2]));
+        let middle = pair[0][2].midpoint(pair[1][0]);
+        let Some(last) = out.pop() else { continue };
+        let crossed = |x: f64| last.iter().filter(|m| m.bbox[0] < x - 1.5 && m.bbox[2] > x + 1.5).count();
+        let edges = last.iter().flat_map(|m| [m.bbox[0], m.bbox[2]]).filter(|x| (from..to).contains(x));
+        let cut = edges.filter(|x| crossed(*x) == 0).min_by(|a, b| (a - middle).abs().total_cmp(&(b - middle).abs()));
+        let Some(cut) = cut else {
+            out.push(last);
+            continue;
+        };
+        let (left, right): (Vec<&Mark>, Vec<&Mark>) =
+            last.into_iter().partition(|m| m.bbox[0].midpoint(m.bbox[2]) < cut);
+        out.extend([left, right].into_iter().filter(|m| !m.is_empty()));
     }
     out
 }
@@ -258,6 +335,14 @@ impl Page {
                 && (short <= 3.0 && long >= 8.0 || short <= 8.0 && long >= 20.0 * short);
             out.push((mark, if is_rule { Shape::Rule } else { Shape::Area }));
         }
+        // The lines of arrows join what they connect.
+        let all: Vec<&Mark> = out.iter().map(|m| m.0).collect();
+        let lines: Vec<*const Mark> = arrows(&all).into_iter().map(|a| std::ptr::from_ref(a.1)).collect();
+        for (mark, shape) in &mut out {
+            if lines.contains(&std::ptr::from_ref(*mark)) {
+                *shape = Shape::Area;
+            }
+        }
         out
     }
 
@@ -296,7 +381,9 @@ impl Page {
                 members[labels.row(y.start)[x.start] as usize - 1].push(mark);
             }
         }
-        members.iter().flat_map(|m| separate_photos(m)).filter_map(|m| self.cluster(&m)).collect()
+        let captions = self.captions();
+        let parts = members.iter().flat_map(|m| separate_photos(m)).flat_map(|m| separate_named(&m, &captions));
+        parts.filter_map(|m| self.cluster(&m)).collect()
     }
 
     fn cluster(&self, marks: &[&Mark]) -> Option<Cluster> {
@@ -318,13 +405,33 @@ impl Page {
         let is_box = |m: &&&Mark| !m.is_image && !m.is_slanted && width(&m.bbox) >= 24.0 && height(&m.bbox) >= 10.0;
         let has_bars = !bar_charts(marks).is_empty();
         let is_chart = marks.iter().filter(|m| m.is_connector).count() >= 2 && marks.iter().filter(is_box).count() >= 2;
-        let is_drawn = !is_lettering && !has_text && (is_chart || has_bars || drawn.is_some_and(|d| fills(&d)));
+        let has_points = has_points(marks) && width(&bbox).min(height(&bbox)) >= 40.0;
+        // Boxes with arrows between them.
+        let mut boxes: Vec<[i64; 4]> = Vec::new();
+        for m in
+            marks.iter().filter(|m| !m.is_image && !m.is_slanted && width(&m.bbox) >= 14.0 && height(&m.bbox) >= 8.0)
+        {
+            let key = m.bbox.map(|v| (v / 2.0).round() as i64);
+            if !boxes.iter().any(|b| b.iter().zip(&key).all(|(a, b)| (a - b).abs() <= 1)) {
+                boxes.push(key);
+            }
+        }
+        let has_arrows = boxes.len() >= 2 && arrows(marks).len() >= 2;
+        let is_chart = is_chart || has_arrows;
+        let is_lettering = is_lettering && !has_points;
+        let is_drawn =
+            !is_lettering && !has_text && (has_points || is_chart || has_bars || drawn.is_some_and(|d| fills(&d)));
         // Icons in the cells of a table.
         let largest =
             marks.iter().filter(|m| m.is_slanted).map(|m| width(&m.bbox).max(height(&m.bbox))).fold(0.0, f64::max);
         let has_cells = self.text_share(&bbox, &[Role::Table]) > 0.1;
         let has_images = image_area >= 0.25 * area(&bbox);
-        let is_table = has_cells && !has_bars && !has_images && largest < 0.2 * width(&bbox).max(height(&bbox));
+        let is_table = has_cells
+            && !has_bars
+            && !has_arrows
+            && !has_points
+            && !has_images
+            && largest < 0.2 * width(&bbox).max(height(&bbox));
         let is_image = image_area >= 0.5 * area(&bbox);
         Some(Cluster { bbox, is_figure: is_drawn || has_images, is_image, is_table })
     }
@@ -428,8 +535,25 @@ impl Page {
     }
 
     /// Adds the labels and lines at the edge of a figure.
-    fn complete(&self, bbox: Box4, rules: &[&Mark]) -> Box4 {
+    fn complete(&self, bbox: Box4, rules: &[&Mark], caption: Option<&Box4>) -> Box4 {
         let mut out = bbox;
+        // All that is between a figure and its caption.
+        if let Some(c) = caption {
+            let is_between = |b: &Box4| {
+                let is_there = if c[1] >= bbox[3] {
+                    b[1] >= bbox[3] - 3.0 && b[3] <= c[1] + 3.0
+                } else {
+                    b[1] >= c[3] - 3.0 && b[3] <= bbox[1] + 3.0
+                };
+                is_there && common((b[0], b[2]), (bbox[0], bbox[2])) > 0.5 * width(b)
+            };
+            for line in self.lines.iter().filter(|l| l.role == Role::Label && is_between(&l.bbox)) {
+                let wider = union(&out, &line.bbox);
+                if !self.adds_flow(&out, &wider) {
+                    out = wider;
+                }
+            }
+        }
         for _ in 0..6 {
             let before = out;
             let labels = self.lines.iter().filter(|l| l.role == Role::Label).map(|l| &l.bbox);
@@ -514,6 +638,71 @@ impl Page {
         }
     }
 
+    /// What stands between a figure and the caption below it are its labels,
+    /// whatever the layout took them for.
+    fn settle_zones(&mut self, clusters: &[Cluster]) {
+        let span = |b: &Box4| (b[0], b[2]);
+        // Lines and words of the longest line in each block.
+        let mut blocks: HashMap<usize, (usize, usize)> = HashMap::new();
+        for line in &self.lines {
+            let own = blocks.entry(line.block).or_default();
+            *own = (own.0 + usize::from(line.words >= 5), own.1.max(line.words));
+        }
+        let names: Vec<Box4> = self.lines.iter().filter(|l| l.role == Role::TableName).map(|l| l.bbox).collect();
+        let mut tables: HashMap<usize, Box4> = HashMap::new();
+        for line in self.lines.iter().filter(|l| l.role == Role::Table) {
+            tables.entry(line.block).and_modify(|b| *b = union(b, &line.bbox)).or_insert(line.bbox);
+        }
+        let captions = self.captions();
+        for (block, caption) in &captions {
+            let level = |c: &(usize, Box4)| c.0 != *block && common((c.1[1], c.1[3]), (caption[1], caption[3])) > 0.0;
+            let mut column = span(caption);
+            if !captions.iter().any(level) {
+                for c in clusters.iter().filter(|c| c.bbox[3] <= caption[1] + 6.0 && caption[1] - c.bbox[3] < 60.0) {
+                    if common(span(&c.bbox), column) > 0.0 {
+                        column = (column.0.min(c.bbox[0]), column.1.max(c.bbox[2]));
+                    }
+                }
+            }
+            let is_flow = |l: &Line| match l.role {
+                Role::Label | Role::Joined => false,
+                Role::Table => {
+                    let b = &tables[&l.block];
+                    names
+                        .iter()
+                        .any(|n| gap(n, b) < 30.0 && common(span(n), span(b)) > 0.0 && gap(n, b) <= gap(caption, b))
+                }
+                Role::Body => {
+                    let (long, most) = blocks[&l.block];
+                    long >= 2 || most >= 8
+                }
+                Role::Other => l.words > 8 || l.bbox[1] < 0.1 * self.size[1],
+                Role::Heading => !clusters.iter().any(|c| c.is_figure && inside(&l.bbox, &c.bbox) > 0.5),
+                Role::Caption | Role::TableName => true,
+            };
+            let is_here = |l: &&Line| l.bbox[3] <= caption[1] + 3.0 && common(span(&l.bbox), column) > 0.0;
+            let top = self.lines.iter().filter(is_here).filter(|l| is_flow(l)).map(|l| l.bbox[3]).fold(0.0, f64::max);
+            let is_part = |c: &&Cluster| {
+                let middle = (c.bbox[1] + c.bbox[3]) / 2.0;
+                middle > top && c.bbox[3] <= caption[1] + 6.0 && common(span(&c.bbox), column) > 0.5 * width(&c.bbox)
+            };
+            let Some(drawn) = hull(clusters.iter().filter(is_part).map(|c| &c.bbox)) else { continue };
+            if width(&drawn) < 24.0 || height(&drawn) < 12.0 {
+                continue;
+            }
+            for line in &mut self.lines {
+                let b = &line.bbox;
+                let is_own = b[1] >= top - 1.0 && b[3] <= caption[1] + 3.0 && b[3] > drawn[1] - 30.0;
+                if is_own
+                    && common(span(b), column) > 0.0
+                    && matches!(line.role, Role::Table | Role::Body | Role::Other)
+                {
+                    line.role = Role::Label;
+                }
+            }
+        }
+    }
+
     pub fn figures(mut self) -> Vec<Figure> {
         if self.ink.is_some() {
             return self.scan_figures();
@@ -523,9 +712,12 @@ impl Page {
         let marks: Vec<(&Mark, Shape)> = visible.iter().map(|(m, s)| (m, *s)).collect();
         let rules: Vec<&Mark> = marks.iter().filter(|m| m.1 == Shape::Rule).map(|m| m.0).collect();
         let mut clusters = self.clusters(&marks);
+        self.settle_zones(&clusters);
         self.settle_labels(&clusters);
         let mut out: Vec<Figure> = Vec::new();
         let is_large = |b: &Box4| width(b) >= 24.0 && height(b) >= 24.0;
+        // A caption also names a strip of small pictures.
+        let is_strip = |b: &Box4| width(b).min(height(b)) >= 12.0 && width(b).max(height(b)) >= 48.0;
         let captions = self.captions();
         // A caption that is narrower than its figure has panels beside it.
         let zones: Vec<Vec<usize>> = captions
@@ -553,12 +745,17 @@ impl Page {
             let parts: Vec<Cluster> = found.iter().map(|i| clusters[*i].clone()).collect();
             let Some(bbox) = hull(parts.iter().map(|c| &c.bbox)) else { continue };
             let bbox = if around.is_none() { self.add_rules(bbox, &caption, &rules) } else { bbox };
-            if !is_large(&bbox) {
+            if !is_large(&bbox) && !is_strip(&bbox) {
                 continue;
             }
             clusters.retain(|c| inside(&c.bbox, &bbox) < 0.8);
             let is_image = parts.iter().all(|c| c.is_image);
-            out.push(Figure { bbox: self.complete(bbox, &rules), is_image, caption: Some(block), labels: Vec::new() });
+            out.push(Figure {
+                bbox: self.complete(bbox, &rules, Some(&caption)),
+                is_image,
+                caption: Some(block),
+                labels: Vec::new(),
+            });
         }
         self.join_drawings(&mut clusters);
         let least = 0.0023 * self.area();
@@ -569,7 +766,7 @@ impl Page {
                 continue;
             }
             // An image without a caption has its labels in it.
-            let bbox = if cluster.is_image { *b } else { self.complete(*b, &rules) };
+            let bbox = if cluster.is_image { *b } else { self.complete(*b, &rules, None) };
             out.push(Figure { bbox, is_image: cluster.is_image, caption: None, labels: Vec::new() });
         }
         self.with_labels(out)
@@ -691,6 +888,48 @@ mod tests {
         let figures = found(marks, vec![line([60.0, 270.0, 540.0, 282.0], Role::Caption, 0)]);
         assert_eq!(figures.len(), 1);
         assert_eq!(figures[0].bbox, [80.0, 100.0, 530.0, 250.0]);
+    }
+
+    #[test]
+    fn neighbours_with_a_caption_each_stay_apart() {
+        let marks = vec![photo([80.0, 100.0, 290.0, 250.0]), photo([293.0, 100.0, 500.0, 250.0])];
+        let captions = vec![
+            line([90.0, 260.0, 280.0, 272.0], Role::Caption, 0),
+            line([300.0, 260.0, 490.0, 272.0], Role::Caption, 1),
+        ];
+        let boxes: Vec<_> = found(marks, captions).iter().map(|f| (f.caption, f.bbox)).collect();
+        assert_eq!(boxes, [(Some(0), [80.0, 100.0, 290.0, 250.0]), (Some(1), [293.0, 100.0, 500.0, 250.0])]);
+    }
+
+    #[test]
+    fn boxes_with_arrows_are_a_figure() {
+        let head = |x: f64| Mark { fill: Some([0, 0, 0, 255]), ..curve([x, 122.0, x + 6.0, 128.0]) };
+        let shaft = |x: f64| frame([x, 124.8, x + 34.0, 125.2]);
+        let boxes = || [100.0, 200.0, 300.0].map(|x| frame([x, 105.0, x + 60.0, 145.0]));
+        let drawn: Vec<Mark> =
+            boxes().into_iter().chain([shaft(160.0), head(194.0), shaft(260.0), head(294.0)]).collect();
+        let figures = found(drawn, Vec::new());
+        assert_eq!(figures.iter().map(|f| f.bbox).collect::<Vec<_>>(), [[100.0, 105.0, 360.0, 145.0]]);
+        assert_eq!(found(boxes().to_vec(), Vec::new()), []);
+    }
+
+    #[test]
+    fn points_are_a_plot() {
+        let point = |i: usize| {
+            let (x, y) = (100.0 + 10.0 * i as f64, 100.0 + (i * 37 % 100) as f64);
+            Mark { fill: Some([200, 0, 0, 255]), ..curve([x, y, x + 4.0, y + 4.0]) }
+        };
+        let axes = frame([95.0, 95.0, 320.0, 210.0]);
+        assert_eq!(found((0..20).map(point).chain([axes.clone()]).collect(), Vec::new()).len(), 1);
+        assert_eq!(found(vec![axes], Vec::new()), []);
+    }
+
+    #[test]
+    fn text_between_a_figure_and_its_caption_is_a_label() {
+        let short = Line { words: 3, long_words: 2, ..line([120.0, 262.0, 260.0, 272.0], Role::Body, 1) };
+        let caption = line([80.0, 290.0, 400.0, 302.0], Role::Caption, 2);
+        let figures = found(vec![curve([80.0, 100.0, 400.0, 250.0])], vec![short, caption]);
+        assert_eq!((figures[0].labels.clone(), figures[0].bbox[3]), (vec![0], 272.0));
     }
 
     #[test]
