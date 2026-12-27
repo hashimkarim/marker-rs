@@ -218,7 +218,7 @@ kept. The picture is cut from the page image at 192 dpi, as Marker cuts its own.
 | Image files (`pictures`): PNG, JPEG, GIF, WebP, BMP, TIFF, ICO, PSD, JPEG 2000, AVIF in all of Pillow's colour modes; choice of the provider by content | done | `parity/images.sh`: 117/117 ordinary files equal at both resolutions; of 327 files in rare layouts 279 equal, 48 differ for the reasons in `parity/odd-images.known`; of 348 AVIF files (libavif's and AOM's public test files and 120 from Pillow) 340 equal, 8 broken ones differ for the reasons in `parity/avif.known`. `parity/files.sh $MARKER_RS_DATA/bench/images no_ocr fast` and `CORPORA=images parity/surya.sh balanced made-up`: 117/117 equal, tolerance 0 |
 | DOCX, PPTX, XLSX, EPUB to HTML (`office`: mammoth, python-pptx, openpyxl, ebooklib with libxml2's HTML repair, and Marker's providers) | done | `parity/files.sh <folder> html`: 292/292 DOCX, 210/210 PPTX, 45/45 XLSX and 46/46 EPUB files from the test suites of mammoth, python-docx, python-pptx, ebooklib, pandoc and Tika and the IDPF samples; 500/500 workbooks of `parity/make_sheets.py` and 2000/2000 books of `parity/make_books.py` with broken HTML; tolerance 0, images compared by their pixels |
 | HTML to PDF (WeasyPrint 63.1 with tinyhtml5, tinycss2, cssselect2, pydyf; `weasy`): HTML parser, styles, text shaping through Pango, layout, drawing, SVG, images, web fonts (WOFF, WOFF 2), links, bookmarks | done | `parity/files.sh <folder> dom layout pdf`: 720/720 real pages (package documentation), 1992/1992 pages of WeasyPrint's test suite (5 of them differ in `pdf`: attachments, see below), 292/292 DOCX, 210/210 PPTX, 45/45 XLSX files, 500/500 made-up workbooks, 2000/2000 made-up books and 38/38 pages with WOFF 2 fonts equal, tolerance 0. `parity/fonts.sh <folder>`: 1254067 glyphs in the embedded fonts have the same outlines, widths and characters |
-| DOCX, PPTX, XLSX, HTML to the final outputs | done | `parity/files.sh <folder> no_ocr`: 292/292 DOCX, 210/210 PPTX, 45/45 XLSX, 720/720 HTML files equal in every output, tolerance 0. `fast`: 50/50 HTML files and 83/100 DOCX and PPTX files equal; the other 17 are blank, where Python crashes, see below |
+| DOCX, PPTX, XLSX, HTML, EPUB to the final outputs | done | `parity/files.sh <folder> no_ocr`: 292/292 DOCX, 210/210 PPTX, 45/45 XLSX, 720/720 HTML files equal in every output, tolerance 0; 44/46 EPUB files, each in a process of its own: on `jlreq-in-english` Python crashes (see below), and `mahabharata` (36 MB of HTML) needs more than the 19 GB that this machine can spare in Python, so it was not compared. `fast`: 50/50 HTML files and 83/100 DOCX and PPTX files equal; the other 17 are blank, where Python crashes, see below |
 | Table and OCR converters | done | `parity/stage.sh table`, `parity/stage.sh ocr` (`fast`), `parity/surya.sh table_balanced made-up`, `parity/surya.sh ocr_balanced made-up`: 5/5 documents and 210/210 pages equal in each, tolerance 0 |
 | Command lines: Click's rules, messages and help pages, the options of all classes, `ConfigParser` | done | `parity/calls.sh command`: 4000/4000 random command lines and 12/12 help pages equal |
 | `marker` and `marker_single`: files, folders, chunks of a batch, skipping, workers, skill, output files | done | `parity/commands.sh`: all 21 cases equal: every output file byte by byte, standard output, usage errors, exit codes |
@@ -348,6 +348,10 @@ Marker never reaches these, so they are not ported:
 - **Stopping a model server** takes as long as the server needs. Python never
   collects its child process, takes it for alive, and waits ten seconds.
 - **`mlx`** runs the `python3` in `PATH`, as there is no Python around the port.
+- **Pictures in books and office files.** Python deletes the PDF that it made
+  from the file as soon as nothing seems to use it, at times before the pictures
+  are cut out of it, and then stops with `FileNotFoundError`. The port keeps it
+  until the end.
 
 ## CI
 
