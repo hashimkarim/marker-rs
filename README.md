@@ -3,7 +3,7 @@
 A Rust port of [Marker](https://github.com/datalab-to/marker) 2.2.1, which
 converts PDFs and other documents to Markdown, JSON, HTML and chunks.
 
-Status: complete, and waiting for an independent review. `no_ocr` and `fast`
+Status: complete and reviewed once. `no_ocr` and `fast`
 give the same output as Marker on the test files, and so do `balanced` and
 `vllm` when the model gives the same answers. [docs/PORT.md](docs/PORT.md) has
 the comparisons, the cost, and every known difference.
@@ -19,4 +19,5 @@ PDF in the modes without a large model.
 
 This is an unofficial port and is not affiliated with Datalab. Marker's code
 is Apache-2.0. The model weights are downloaded separately and have their own
-licences.
+licences. [THIRD_PARTY.md](THIRD_PARTY.md) lists all work of others in here, and
+why it may not be distributed yet: one file follows a library under the AGPL.

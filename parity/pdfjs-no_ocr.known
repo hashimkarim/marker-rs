@@ -1,3 +1,3 @@
-issue11768_reduced.json: Python stops, chr() arg not in range(0x110000): a character code that is no character; the port leaves it out
-issue18117.json: Python stops, Python int too large to convert to C int: a page box; the port converts the file
+issue11768_reduced.json: Python stops, chr() arg not in range(0x110000); the port writes U+FFFD for that code
+issue18117.json: Python stops, Python int too large to convert to C int, for a character code; the port writes U+FFFD for it
 poppler-85140-0.json: both fail for a page image that is too large, Python with an empty message

@@ -1,17 +1,17 @@
-mammoth.js-external-picture.docx.json: blank pages in fast, where Python stops with 'NoneType' object is not iterable
-mammoth.js-tiny-picture-target-base-relative.docx.json: blank pages in fast, where Python stops with 'NoneType' object is not iterable
-pandoc-reference-depth.pptx.json: blank pages in fast, where Python stops with 'NoneType' object is not iterable
-python-docx-doc-coreprops.docx.json: blank pages in fast, where Python stops with 'NoneType' object is not iterable
-python-docx-set-no-settings-part.docx.json: blank pages in fast, where Python stops with 'NoneType' object is not iterable
-python-docx-tbl-col-props.docx.json: blank pages in fast, where Python stops with 'NoneType' object is not iterable
-python-pptx-cht-category-access.pptx.json: blank pages in fast, where Python stops with 'NoneType' object is not iterable
-python-pptx-cht-gridlines-props.pptx.json: blank pages in fast, where Python stops with 'NoneType' object is not iterable
-python-pptx-cht-point-access.pptx.json: blank pages in fast, where Python stops with 'NoneType' object is not iterable
-python-pptx-default.pptx.json: blank pages in fast, where Python stops with 'NoneType' object is not iterable
-python-pptx-mst-shapes.pptx.json: blank pages in fast, where Python stops with 'NoneType' object is not iterable
-python-pptx-prs-slide-masters.pptx.json: blank pages in fast, where Python stops with 'NoneType' object is not iterable
-python-pptx-shp-movie-props.pptx.json: blank pages in fast, where Python stops with 'NoneType' object is not iterable
-python-pptx-sld-blank.pptx.json: blank pages in fast, where Python stops with 'NoneType' object is not iterable
-tika-testAltChunkMHT.docx.json: blank pages in fast, where Python stops with 'NoneType' object is not iterable
-tika-testPPT_embeddedMP3.pptx.json: blank pages in fast, where Python stops with 'NoneType' object is not iterable
-tika-testWORD_phonetic.docx.json: blank pages in fast, where Python stops with 'NoneType' object is not iterable
+mammoth.js-external-picture.docx.json: blank pages in fast, where Python stops with: Value after * must be an iterable, not NoneType
+mammoth.js-tiny-picture-target-base-relative.docx.json: blank pages in fast, where Python stops with: Value after * must be an iterable, not NoneType
+pandoc-reference-depth.pptx.json: blank pages in fast, where Python stops with: Value after * must be an iterable, not NoneType
+python-docx-doc-coreprops.docx.json: blank pages in fast, where Python stops with: Value after * must be an iterable, not NoneType
+python-docx-set-no-settings-part.docx.json: blank pages in fast, where Python stops with: Value after * must be an iterable, not NoneType
+python-docx-tbl-col-props.docx.json: blank pages in fast, where Python stops with: Value after * must be an iterable, not NoneType
+python-pptx-cht-category-access.pptx.json: blank pages in fast, where Python stops with: Value after * must be an iterable, not NoneType
+python-pptx-cht-gridlines-props.pptx.json: blank pages in fast, where Python stops with: Value after * must be an iterable, not NoneType
+python-pptx-cht-point-access.pptx.json: blank pages in fast, where Python stops with: Value after * must be an iterable, not NoneType
+python-pptx-default.pptx.json: blank pages in fast, where Python stops with: Value after * must be an iterable, not NoneType
+python-pptx-mst-shapes.pptx.json: blank pages in fast, where Python stops with: Value after * must be an iterable, not NoneType
+python-pptx-prs-slide-masters.pptx.json: blank pages in fast, where Python stops with: Value after * must be an iterable, not NoneType
+python-pptx-shp-movie-props.pptx.json: blank pages in fast, where Python stops with: Value after * must be an iterable, not NoneType
+python-pptx-sld-blank.pptx.json: blank pages in fast, where Python stops with: Value after * must be an iterable, not NoneType
+tika-testAltChunkMHT.docx.json: blank pages in fast, where Python stops with: Value after * must be an iterable, not NoneType
+tika-testPPT_embeddedMP3.pptx.json: blank pages in fast, where Python stops with: Value after * must be an iterable, not NoneType
+tika-testWORD_phonetic.docx.json: blank pages in fast, where Python stops with: Value after * must be an iterable, not NoneType

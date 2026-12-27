@@ -39,8 +39,8 @@ Work in this order, finishing each with its comparison before the next:
 
 - Every module and option of the reference is listed in the status table as
   done, or as out of scope with a reason.
-- **Stage parity:** intermediate results equal Python's on the corpora:
-  exact for text and structure, within a stated tolerance for floats.
+- **Stage parity:** intermediate results equal Python's on the corpora: text,
+  structure, the order of keys, and the bits and kind (`0` or `0.0`) of numbers.
 - **Output parity:** `no_ocr` and `fast` output is identical to Python's on
   the 210-page olmOCR-Bench sample and the five full documents, or each
   difference is explained under "Deliberate differences". `balanced` depends
@@ -146,9 +146,16 @@ joins those that touch, and keeps what looks like a figure: images, curves and
 slanted lines, bars, boxes with connectors. A caption ("Figure 5: …") joins the
 panels of a figure and confirms drawings that do not look like one alone.
 Page-wide backgrounds, frames around text, rules, table borders, icons, and
-logos or headers that repeat are left out. On a scan the connected ink of the
-page image takes the place of the paths, and only figures with a caption are
-kept. The picture is cut from the page image at 192 dpi, as Marker cuts its own.
+logos or headers that repeat are left out. The picture is cut from the page image at 192 dpi, as Marker cuts its own.
+
+A page is a scan if an image covers it and no visible text is drawn on that. Its
+layout and its text are uncertain, so there the ink decides (`scan.rs`): ink
+that is connected and larger than letters is a drawing. Drawings that are near
+each other and not parted by a paragraph belong together. A caption says whose
+figure they are, also when it was misread ("Flgure 3. -"); what lies between
+them is part of the figure. Without a caption, a large drawing is a figure
+unless it is a frame, a table (only straight lines, with text in them), a form
+or a cover (many words), or handwriting.
 
 - **Output.** Figures are Marker's `Figure` or `Picture` blocks, with its image
   names, links and groups with captions, in every output format. A figure stands
@@ -165,18 +172,26 @@ kept. The picture is cut from the page image at 192 dpi, as Marker cuts its own.
 
   | Set | First run, before any change for it | Now, `fast` | Now, `no_ocr` |
   | --- | --- | --- | --- |
-  | `documents`: the five documents, 44 figures | recall 35/44, precision 35/49 | 43/44, 43/44 | 40/44, 40/41 |
-  | `olmocr`: the 210 pages, 57 figures | 27/57, 27/43 (first version) | 50/57, 52/53 | |
-  | `reports`: 9 other papers and reports, 58 figures | **48/58, 48/50** | 56/58, 56/57 | 53/58, 53/55 |
+  | `documents`: the five documents, 44 figures | recall 35/44, precision 35/49 | 42/44, 42/44 | 40/44, 40/43 |
+  | `olmocr`: the 210 pages, 57 figures | 27/57, 27/43 (first version) | 50/57, 52/55 | 46/57, 48/56 |
+  | `reports`: 9 other papers and reports, 58 figures | **48/58, 48/50** | 56/58, 56/58 | 55/58, 55/58 |
+  | `scans`: 6 scanned NACA and NASA reports, 75 figures | 32/75, 32/33 with the rules before `scan.rs`; **72/75, 72/78** with it | 72/75, 72/75 | 70/75, 72/73 |
 
-  The first run on `reports` is the fairest estimate for new documents: recall 83%
-  and precision 96%, or 46/48 and 46/47 without its one scan. The rules were
-  changed after each first run, so the last columns are too good for unseen files.
-  The marks of these sets were made before the port's pictures were looked at;
-  two boxes of logos in `olmocr` were corrected and one was added later.
-- **Known misses.** Drawings in scans without a caption, charts made only of
-  grid lines, one slide with a diagram of loose photos. Notes below a chart are
-  sometimes cut out with it.
+  For new born-digital documents the first run on `reports` is the fairest
+  estimate: recall 83% and precision 96%, or 46/48 and 46/47 without its one
+  scan. For new scans it is the first run of `scan.rs` on `scans`: recall 96%,
+  precision 92%. The rules for scans were made with six other reports
+  (`bench/scans-tune`), and what was missed in `scans` was not looked at. Three
+  later changes, for slides, posters and handwriting in the other sets, brought
+  its precision to 96%. The last columns of the other sets are too good for
+  unseen files, as the rules were changed after each first run. The marks of all
+  sets were made before the port's pictures were looked at; two boxes of logos
+  in `olmocr` were corrected and one was added later.
+- **Known misses.** On scans: small drawings without a caption, plots on such
+  fine paper that only their frame is connected ink and whose caption was not
+  read, equations above a figure that are cut out with it, and a telegram that is
+  taken for a figure. Elsewhere: charts made only of grid lines, one slide with a
+  diagram of loose photos. Notes below a chart are sometimes cut out with it.
 - **Score.** olmOCR-Bench with the option: `fast` 65.9 (65.7 without), `no_ocr`
   39.1 (39.0 without). One table test is lost, because a forest plot becomes a
   figure.
@@ -186,15 +201,15 @@ kept. The picture is cut from the page image at 192 dpi, as Marker cuts its own.
   (three runs). Four threads: 10.9 → 11.3, 4.7 → 4.9, 1.2 → 1.8, 8.5 → 8.9,
   3.9 → 4.0 s. `no_ocr` takes 0 to 0.4 s more. Peak memory changes by at most
   0.1 GB, about as much as between runs.
-- **For scans** a small layout model could find figures without captions.
-  PP-DocLayout-S has 4.8 MB of weights and PP-DocLayout-M 23 MB, both Apache-2.0,
-  and both have classes for images and charts. Neither was tried or added.
+- **No layout model for scans.** PP-DocLayout-S and -M (4.8 and 23 MB of
+  weights, Apache-2.0) were the plan if scans had stayed poor. They were not
+  tried, because the rules find 96% of the figures.
 
 ## Status
 
 | Component | State | Proof |
 | --- | --- | --- |
-| Comparison harness (`parity/`) | done for the stages below | `parity/stage.sh <stage>`, `parity/ops.sh` |
+| Comparison harness (`parity/`) | done | `parity/all.sh` runs every comparison below. `parity/compare.py` is exact: files on both sides, order of keys, kind and bits of numbers. `parity/selftest.sh` replaces the port by one that crashes, stops silently, or has one small fault (a bit, a sign, `0` for `0.0`, a letter, the order of keys, an extra or missing file), and expects every script to fail: SELFTEST |
 | pdftext 0.7.1: text, links, references, tables, plain text, CLI | done | `parity/stage.sh pdftext`: 5/5 documents and 210/210 olmOCR pages equal, tolerance 0 |
 | numpy, OpenCV and Pillow operations used by Indra (`imgops`, `pyext`) | done | `parity/ops.sh`: all random cases equal, tolerance 0 |
 | Indra 1.3.1: detection, recognition with its language models, script routing, page reading (auto and OCR), tables, math, reading order, layout, Markdown | done | `parity/stage.sh indra`: 210/210 olmOCR pages and the first 12 pages of 5/5 documents equal, tolerance 0 |
@@ -225,7 +240,10 @@ kept. The picture is cut from the page image at 192 dpi, as Marker cuts its own.
 | `OUTPUT_IMAGE_FORMAT` (JPEG, PNG, WebP, BMP, TIFF) and `OUTPUT_ENCODING` (UTF-8, UTF-16, UTF-32, Latin-1, ASCII, code pages) | done | `parity/ops.sh plain encodings webp`: BMP 300/300, TIFF 300/300, WebP 1000/1000, text 40/40 equal; `parity/commands.sh png webp tiff encoding` |
 | Accuracy and run-to-run variation of `balanced` with a real model | done | see Accuracy |
 | Cost | done | see Cost |
-| Independent review of the port against the Python source | open | |
+| Independent review of the port against the Python source | done for 78a1db9 | its ten findings are fixed or listed under "Deliberate differences" |
+| Block types and other settings from config files | done | `parity/stage.sh configs`: 40 configs on 10 documents equal |
+| Files that ask for more memory than there is | done | `parity/hostile.sh`: HOSTILE |
+| pdf.js's test files | done | `parity/stage.sh no_ocr pdfjs`: 1128/1131 PDFs equal, 24 of them fail in both with the same message; the other three are in `parity/pdfjs-no_ocr.known`. Three more are left out: two tiling patterns that keep PDFium busy for more than 12 minutes in Python and for more than 100 s here, and `jpx_numcomps`, on which PDFium ends both programs |
 | `repr(float)` and pydantic's floats | done | `parity/calls.sh floats`: 199952/199952 equal |
 | `marker_server` and `marker_gui`: the HTTP interface and the web viewer | done | `parity/server.sh`: 80/80 answers equal |
 
@@ -255,8 +273,9 @@ Marker never reaches these, so they are not ported:
 - `math_spans`, `math_rescore`, the mask model (`CenterMask`), the stacked math
   decoder: off by default and never switched on by Marker, or their model file
   is not published.
-- Picture blocks: the published detection model has no picture channel, so
-  Python never produces them either.
+- The picture channel of the detection model: the published model has none, so
+  the detector never finds pictures. Picture and figure blocks do exist: Python
+  makes one for each caption that has none near it, and so does the port.
 - The `tiny` model variant, `words` output, `rotation` argument, converter mode
   `text`, image files through Indra's own converter, area thumbnails, and
   `tsr_rel_span` values other than the published `rel2`.
@@ -305,8 +324,16 @@ Marker never reaches these, so they are not ported:
 - **Default output folder.** Python writes to `conversion_results` next to its
   installed packages, the port to `conversion_results` in the working folder.
   `OUTPUT_DIR` changes it for both.
-- **A crashed worker** fails the file it had, and another takes its place.
-  Python's pool waits forever.
+- **A crashed worker** fails the file it had, and another takes its place, also
+  with `--workers 1`. Python's pool waits forever.
+- **Files that ask for too much memory** fail alone, with "not enough memory":
+  before a buffer is made whose size comes from the file (page images, pictures,
+  fonts, gradients, tables), the port checks what is available, and in a
+  container what is left of its limit. Python takes the memory until the system
+  ends it. On macOS half of the memory is taken for free, on Windows 4 GB.
+- **Office files and books** may unpack to 500 MB and have 10,000 entries, as in
+  Marker, but the port counts the bytes that really come out, not those that the
+  archive declares.
 - **No progress bars** except one for the files of a batch.
 - **`marker_gui`** reads its options by the rules of the other commands, so an
   unknown option is an error.
@@ -352,6 +379,50 @@ Marker never reaches these, so they are not ported:
   from the file as soon as nothing seems to use it, at times before the pictures
   are cut out of it, and then stops with `FileNotFoundError`. The port keeps it
   until the end.
+
+- **Tables that are texts.** When Marker takes a table for a text block it only
+  changes its type, and stops later with `"Table" object has no field
+  "has_continuation"` if the text goes on in the next block. The port makes it a
+  text block.
+- **Codes that are no characters.** Some fonts give PDFium codes above
+  0x10FFFF. Python stops with `chr() arg not in range(0x110000)` (pdf.js's
+  `issue11768_reduced`) or `Python int too large to convert to C int`
+  (`issue18117`). The port writes U+FFFD for them.
+- **Wrong values in a config file** (a text for a number, `null` for a setting
+  that cannot be empty) are an error at the start. Python only fails when it uses
+  the value, or not at all.
+- **Hyphenation.** Only the patterns of ten languages may be in the program, see
+  [THIRD_PARTY.md](../THIRD_PARTY.md). For the others, HTML with `hyphens: auto`
+  is not hyphenated unless `MARKER_HYPHENATION_DIR` names a folder with them, as
+  it does in the comparisons.
+- **The order of equal keys,** see below.
+
+### The order of equal keys
+
+`np.argsort` and `np.argpartition` leave the order of equal keys open, and it
+depends on the processor: with AVX2 or AVX-512 numpy uses other algorithms. On
+the W3C's flexbox specification, `NPY_DISABLE_CPU_FEATURES=X86_V3` changes 14
+values of Python's own result; the port differs from Python with AVX2 in 6 and
+from Python without it in 18. There is no order to follow, so the port keeps
+equal keys in the order they came in, everywhere. `parity/web.known` names the
+only file of all corpora on which it shows: two texts at exactly the same place
+in a table, and one `colspan`.
+
+| Where in Python | Equal keys are | What can change |
+| --- | --- | --- |
+| `indra_ocr/layout_post.py:88`, `table_verify.py:85` | lines with the same middle | which of them starts a row, so a row or a `colspan`, if texts overlap |
+| `marker/ocr/indra.py:1031` | lines of an equation with the same middle | the order of two parts |
+| `indra_ocr/order_post.py:86` | blocks with the same score | nothing in practice: the scores are sums of model outputs |
+| `indra_ocr/order_post.py:133, 168` | blocks with the same edge | nothing: a gap needs a larger edge than all before it, so blocks with the same one stay on the same side |
+| `indra_ocr/det_post.py:75` | lines of the same height | which one gets the pixels where two overlap |
+| `indra_ocr/line_mask.py:78` | windows of the same width | nothing: only which are computed together |
+| `indra_ocr/pipeline.py:215` | angles with the same score | which one is refined first; the best is the same |
+| `indra_ocr/pipeline.py:357, 359`, `math.py:647` | classes with the same logit | which reading is tried first |
+| `indra_ocr/pipeline.py:1416, 1442` | lines of the same width | which lines are read to find the direction of a page |
+| `indra_ocr/lm.py:58` | none: the keys are unique | nothing |
+| `marker/processors/sectionheader.py:93` | headings of the same height | nothing: they have the same level |
+
+`np.lexsort` and Python's `sort` are stable, and the port follows them.
 
 ## CI
 
