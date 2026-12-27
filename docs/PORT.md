@@ -393,7 +393,7 @@ Marker never reaches these, so they are not ported:
 - **Wrong values in a config file** (a text for a number, `null` for a setting
   that cannot be empty) are an error at the start. Python only fails when it uses
   the value, or not at all.
-- **Hyphenation.** Only the patterns of ten languages may be in the program, see
+- **Hyphenation.** Only the patterns of eight languages may be in the program, see
   [THIRD_PARTY.md](../THIRD_PARTY.md). For the others, HTML with `hyphens: auto`
   is not hyphenated unless `MARKER_HYPHENATION_DIR` names a folder with them, as
   it does in the comparisons.
