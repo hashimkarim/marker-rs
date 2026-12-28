@@ -1,0 +1,33 @@
+<svg width="800" height="294" viewBox="0 0 800 294" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="SP 800-37, 183 pages: 50.3 seconds in Python, 8.5 here; Census, 62 pages: 45.4 seconds in Python, 11.2 here; NACA 1135, 12-page scan: 15.0 seconds in Python, 4.7 here; ResNet, 12 pages: 14.2 seconds in Python, 3.8 here; NIST ITL, 23 slides: 8.8 seconds in Python, 1.2 here">
+<rect x="1" y="1" width="798" height="292" rx="12" fill="#fafbfc" stroke="#d0d7de"/>
+<text x="24" y="32" font-family="system-ui,-apple-system,sans-serif" font-size="14" fill="#1f2328" font-weight="600">Seconds to convert, mode fast, four processor threads</text>
+<rect x="566" y="22" width="11" height="11" rx="2" fill="#afb8c1"/>
+<text x="583" y="32" font-family="system-ui,-apple-system,sans-serif" font-size="13" fill="#57606a">Marker (Python)</text>
+<rect x="690" y="22" width="11" height="11" rx="2" fill="#c2410c"/>
+<text x="707" y="32" font-family="system-ui,-apple-system,sans-serif" font-size="13" fill="#57606a">marker-rs</text>
+<text x="198" y="74" font-family="system-ui,-apple-system,sans-serif" font-size="13" fill="#1f2328" text-anchor="end">SP 800-37, 183 pages</text>
+<rect x="210" y="54" width="520.0" height="13" rx="3" fill="#afb8c1"/>
+<text x="737.0" y="65" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#57606a">50.3</text>
+<rect x="210" y="70" width="87.9" height="13" rx="3" fill="#c2410c"/>
+<text x="304.9" y="81" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#1f2328">8.5</text>
+<text x="198" y="120" font-family="system-ui,-apple-system,sans-serif" font-size="13" fill="#1f2328" text-anchor="end">Census, 62 pages</text>
+<rect x="210" y="100" width="469.3" height="13" rx="3" fill="#afb8c1"/>
+<text x="686.3" y="111" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#57606a">45.4</text>
+<rect x="210" y="116" width="115.8" height="13" rx="3" fill="#c2410c"/>
+<text x="332.8" y="127" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#1f2328">11.2</text>
+<text x="198" y="166" font-family="system-ui,-apple-system,sans-serif" font-size="13" fill="#1f2328" text-anchor="end">NACA 1135, 12-page scan</text>
+<rect x="210" y="146" width="155.1" height="13" rx="3" fill="#afb8c1"/>
+<text x="372.1" y="157" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#57606a">15.0</text>
+<rect x="210" y="162" width="48.6" height="13" rx="3" fill="#c2410c"/>
+<text x="265.6" y="173" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#1f2328">4.7</text>
+<text x="198" y="212" font-family="system-ui,-apple-system,sans-serif" font-size="13" fill="#1f2328" text-anchor="end">ResNet, 12 pages</text>
+<rect x="210" y="192" width="146.8" height="13" rx="3" fill="#afb8c1"/>
+<text x="363.8" y="203" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#57606a">14.2</text>
+<rect x="210" y="208" width="39.3" height="13" rx="3" fill="#c2410c"/>
+<text x="256.3" y="219" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#1f2328">3.8</text>
+<text x="198" y="258" font-family="system-ui,-apple-system,sans-serif" font-size="13" fill="#1f2328" text-anchor="end">NIST ITL, 23 slides</text>
+<rect x="210" y="238" width="91.0" height="13" rx="3" fill="#afb8c1"/>
+<text x="308.0" y="249" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#57606a">8.8</text>
+<rect x="210" y="254" width="12.4" height="13" rx="3" fill="#c2410c"/>
+<text x="229.4" y="265" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#1f2328">1.2</text>
+</svg>

@@ -150,14 +150,19 @@ fn skill() -> [Opt; 2] {
 }
 
 /// Options that Python does not have.
-pub const ADDED: [&str; 1] = ["extract_figures"];
+pub const ADDED: [&str; 2] = ["extract_figures", "cpu_limit"];
 
-fn added() -> [Opt; 1] {
-    [Opt::new(
-        ADDED[0],
-        Kind::Flag,
-        "Keep the images and drawings of a PDF in the modes 'fast' and 'no_ocr'. Not in the Python version.",
-    )]
+fn added() -> [Opt; 2] {
+    let figures = "Keep the images and drawings of a PDF in the modes 'fast' and 'no_ocr'. Not in the Python version.";
+    [Opt::new(ADDED[0], Kind::Flag, figures), cpu_limit()]
+}
+
+fn cpu_limit() -> Opt {
+    Opt::new(
+        ADDED[1],
+        Kind::Int,
+        "Use at most this percentage of the processor, from 1 to 100, and let other programs go first. Not in the Python version.",
+    )
 }
 
 fn command(name: &'static str, help: &'static str, argument: &'static str, mut options: Vec<Opt>) -> Command {
@@ -205,6 +210,7 @@ pub fn marker_server() -> Command {
         options: vec![
             Opt::new("port", Kind::Int, "Port to run the server on").default(8000),
             Opt::new("host", Kind::Text, "Host to run the server on").default("127.0.0.1"),
+            cpu_limit(),
         ],
     }
 }
@@ -221,6 +227,7 @@ pub fn marker_gui() -> Command {
             Opt::new("dpi", Kind::Int, "Initial render resolution (DPI)").default(150),
             Opt::new("max-pages", Kind::Int, "Initial page limit per document").default(20),
             Opt::new("mode", Kind::Choice(&MODES[..5]), "Initial conversion mode").default("auto"),
+            cpu_limit(),
         ],
     }
 }

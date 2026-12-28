@@ -134,6 +134,29 @@ about 1000 s here for the 210 pages.
 These are not in Marker. They are off by default, and with them off the output
 is the same as Python's.
 
+### `--cpu_limit`
+
+`--cpu_limit 25` keeps a program to a quarter of the processor. All four
+programs have it, and it covers what they start: workers, inference servers.
+On Linux the program may then only run on that share of the processors
+(rounded down, at least one, and on different cores first) and has a lower
+priority, so it cannot use more, whatever its libraries do. Two programs with a
+limit share the same processors, so together they also stay within the larger
+one. It does not limit graphics cards. Other systems refuse the option.
+
+Without it, pages are read on all cores but not on the second thread of each, so
+a processor with hyper-threading rarely shows more than half its load in `fast`.
+
+Census (62 pages) in `fast` on a busy Ryzen 3700X (16 threads), one run each, the output
+the same every time:
+
+| Limit | Wall time | Processor used | Peak memory |
+| --- | --- | --- | --- |
+| none | 21.9 s | 25.5% | 2.8 GB |
+| 50 | 16.3 s | 26.9% | 3.9 GB |
+| 25 | 23.2 s | 20.1% | 2.5 GB |
+| 10 (one of 16) | 53.5 s | 6.2% | 1.5 GB |
+
 ### `--extract_figures`
 
 Keeps the figures of a PDF in `fast` and `no_ocr`, whose layout model does not

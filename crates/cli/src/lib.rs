@@ -77,7 +77,11 @@ pub fn run(command: fn() -> Command, action: fn(Option<String>, Values) -> Resul
             print(&text);
             Ok(())
         }
-        Ok(Parsed::Run { argument, values }) => {
+        Ok(Parsed::Run { argument, mut values }) => {
+            if let Err(e) = limit_processor(&mut values) {
+                eprintln!("{}", command.error(e));
+                return ExitCode::from(2);
+            }
             if is_set(&values, "keep_server") {
                 // SAFETY: no other thread runs yet.
                 unsafe { std::env::set_var("SURYA_INFERENCE_KEEP_ALIVE", "1") };
@@ -102,6 +106,16 @@ pub fn run(command: fn() -> Command, action: fn(Option<String>, Values) -> Resul
             ExitCode::FAILURE
         }
     }
+}
+
+/// Applies `--cpu_limit`, before any other thread or program runs, as those that
+/// come later are kept to it too.
+fn limit_processor(values: &mut Values) -> std::result::Result<(), String> {
+    let Some(percent) = values.shift_remove("cpu_limit").filter(|v| !v.is_null()) else { return Ok(()) };
+    let wrong = |why: String| format!("Invalid value for '--cpu_limit': {why}");
+    let percent = percent.as_u64().filter(|p| (1..=100).contains(p));
+    let percent = percent.ok_or_else(|| wrong("it is a percentage from 1 to 100.".into()))?;
+    cores::cap(percent as usize).map(drop).map_err(|e| wrong(format!("{e}.")))
 }
 
 /// Writes to standard output; a reader that has gone is no error.

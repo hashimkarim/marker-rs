@@ -67,7 +67,8 @@ fn call(name: &str, args: &[Value]) -> Option<Value> {
                     let mut out = json!({"argument": argument, "values": values, "config": config, "service": service});
                     // What the port adds is a value, off, and no part of the settings.
                     for name in ADDED {
-                        assert_eq!(out["values"].as_object_mut()?.shift_remove(name), Some(false.into()));
+                        let value = out["values"].as_object_mut()?.shift_remove(name);
+                        assert!(matches!(value, Some(Value::Null | Value::Bool(false))));
                     }
                     out
                 }
