@@ -26,18 +26,20 @@ less time.
 
 ## Start
 
-Build a folder that runs on its own, then convert a file:
+Download `marker-rs-linux-x64.tar.gz` from the
+[releases](https://github.com/hashimkarim/marker-rs/releases), unpack it and
+convert a file:
 
 ```sh
-tools/package.sh ~/marker-rs
-~/marker-rs/marker_single paper.pdf --mode fast --output_dir out
+tar xzf marker-rs-linux-x64.tar.gz
+marker-rs/marker_single paper.pdf --mode fast --output_dir out
 ```
 
-The folder holds the programs, PDFium, ONNX Runtime and all licences. It needs
-Linux with glibc, and Pango from the system for HTML and Office files. The first
-run downloads 110 MB of models to `~/.cache`. `env.sh`, which the script reads,
-says where the build and the two libraries are; its paths are those of the
-machine this was made on.
+It runs on Linux x86-64 with glibc 2.28 or newer (Ubuntu 20.04, Debian 10) and
+needs nothing else for PDFs and images. HTML and Office files need Pango from
+the system. The first run downloads 110 MB of models to `~/.cache`.
+
+To build it yourself, with a current Rust: `tools/package.sh <folder>`.
 
 | Program | For |
 | --- | --- |
@@ -91,6 +93,9 @@ turned off.
 ## Not affiliated with Datalab
 
 This is an unofficial port. Marker's code is under the Apache License 2.0, and so
-is this. The models are downloaded separately and have their own licences.
-[THIRD_PARTY.md](THIRD_PARTY.md) lists the work of others in here, and why the
-Git history may not be published.
+is this. The models are downloaded separately and are not free for everyone:
+their [licence](licenses/indra_ocr-1.3.1.txt) allows personal use and research,
+but not use by a company with more than 5 million US dollars in yearly revenue
+or in funding, or by anyone whose product competes with Datalab's. Read it
+before you use them at work.
+[THIRD_PARTY.md](THIRD_PARTY.md) lists the work of others in here.

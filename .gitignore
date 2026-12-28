@@ -4,3 +4,4 @@ __pycache__/
 *.pdf
 /target
 __pycache__/
+!tools/sample.pdf

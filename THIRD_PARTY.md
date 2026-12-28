@@ -5,12 +5,9 @@ much of its code follows the source of other projects, and a few files are
 copies. The texts of their licences are in [licenses](licenses), one file per
 package, made by `tools/gen_licenses.py`.
 
-**Do not publish the Git history.** Until the end of 2026 it holds an EPUB
-module that followed EbookLib (AGPL-3.0) and hyphenation patterns under the GPL
-and LGPL. Neither is in the present files: the EPUB module was written anew from
-[docs/epub-behaviour.md](docs/epub-behaviour.md) by an author who had seen
-neither EbookLib nor the old module. A public repository should start with a new
-history.
+The module for EPUB books was written from
+[docs/epub-behaviour.md](docs/epub-behaviour.md) by an author who had not seen
+EbookLib, which Marker uses and which is under the AGPL-3.0.
 
 ## Ported code
 
@@ -60,7 +57,6 @@ for all of them.
 | Files | From | Licence |
 | --- | --- | --- |
 | `crates/marker/src/processors/llm/prompts/*.txt`, `crates/marker/src/services/schemas.json`, `crates/cli/src/classes.json`, `crates/cli/src/SKILL.md`, `crates/cli/src/web/viewer.html`, `openapi.json` | marker-pdf 2.2.1 | Apache-2.0 |
-| `crates/cli/src/web/logo.png` | marker-pdf 2.2.1 | Apache-2.0; the logo is Datalab's mark, for which that licence gives no rights |
 | `crates/cli/src/web/docs.html`, `redoc.html` | FastAPI 0.168.5 | MIT |
 | `crates/weasy/data/html5_ua.css` | WeasyPrint 63.1 | BSD-3-Clause |
 | `crates/weasy/data/hyphenation.zip` | Pyphen 0.19.0, from LibreOffice's dictionaries | see below |

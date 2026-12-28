@@ -535,6 +535,6 @@ in a table, and one `colspan`.
 
 ## CI
 
-`.github/workflows` has format, clippy and test jobs, but they have never run:
-GitHub does not start them, because "recent account payments have failed or your
-spending limit needs to be increased". The same commands pass on Prometheus.
+`.github/workflows` checks the format, clippy and tests on each push, and makes
+a release for each tag. The comparisons with Python need its environment, models
+and corpora, so they are run by hand.

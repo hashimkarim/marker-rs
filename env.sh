@@ -1,5 +1,5 @@
-# Source this before any work on Prometheus: it keeps builds, downloads and
-# temporary files on the hard disk instead of the system disk.
+# Source this before work on the port: it keeps builds, downloads and temporary
+# files in one folder. Set MARKER_RS_DATA to have them elsewhere.
 export MARKER_RS_DATA="${MARKER_RS_DATA:-/mnt/mir-project/cache/marker-rs}"
 export CARGO_HOME="$MARKER_RS_DATA/cargo-home"
 export CARGO_TARGET_DIR="$MARKER_RS_DATA/target"

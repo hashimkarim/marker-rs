@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Marker Viewer · Datalab</title>
+<title>marker-rs viewer</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
@@ -138,10 +138,10 @@ text.n{font-family:var(--font-mono);font-weight:600;fill:#fff;text-anchor:middle
 footer{padding:18px 24px;border-top:var(--hairline) solid var(--rule);display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;font-size:12px;color:var(--ink-3)}
 </style></head><body>
 <div class="top">
- <div class="brand"><img class="mark" src="data:image/png;base64,__LOGO__" alt="Datalab">Datalab<span class="sep">/</span><span class="prod">Marker</span></div>
+ <div class="brand"><img class="mark" src="data:image/svg+xml;base64,__LOGO__" alt=""><span class="prod">marker-rs</span></div>
  <span class="ver" id="ver"></span><span class="ver" id="dev" hidden></span>
  <div class="sp"></div>
- <nav><a href="/docs" id="apidocs" target="_blank" rel="noopener" hidden>API Docs</a><a href="https://github.com/datalab-to/marker" target="_blank" rel="noopener">GitHub</a><a href="https://documentation.datalab.to" target="_blank" rel="noopener">Docs</a><a class="cta" href="https://www.datalab.to/?utm_source=marker-viewer" target="_blank" rel="noopener">Try Chandra on Datalab</a></nav>
+ <nav><a href="/docs" id="apidocs" target="_blank" rel="noopener" hidden>API Docs</a><a href="https://github.com/hashimkarim/marker-rs" target="_blank" rel="noopener">GitHub</a></nav>
 </div>
 <div class="wrap">
 <aside>
@@ -183,7 +183,6 @@ footer{padding:18px 24px;border-top:var(--hairline) solid var(--rule);display:fl
   <div id="stats"></div>
   <button class="btn-sec" id="dl-md" hidden>Download full Markdown (.md)</button>
  </div>
- <div class="callout">Need handwriting, complex forms, and highest-accuracy VLM parsing at scale? <a href="https://www.datalab.to/?utm_source=marker-viewer" target="_blank" rel="noopener">Chandra on Datalab</a> includes 5,000 free pages/month with a work email.</div>
 </aside>
 <main>
  <div class="pbanner" id="pbanner" hidden>
@@ -199,7 +198,7 @@ footer{padding:18px 24px;border-top:var(--hairline) solid var(--rule);display:fl
  <div id="out" style="display:flex;flex-direction:column;gap:24px"><div class="empty"><h2>Convert a document</h2>Drop a PDF, image, or Office document on the left. Pages appear as they finish with interactive layout blocks, reading order, lines, Markdown, HTML, Chunks, and JSON.</div></div>
 </main>
 </div>
-<footer><span>Marker · high-speed document conversion by <a href="https://www.datalab.to" target="_blank" rel="noopener">Datalab</a></span><span class="mono">Runs locally: your files stay on this machine.</span></footer>
+<footer><span>An unofficial port of <a href="https://github.com/datalab-to/marker" target="_blank" rel="noopener">Marker</a> by Datalab</span><span class="mono">Runs locally: your files stay on this machine.</span></footer>
 <script>
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);

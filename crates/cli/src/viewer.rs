@@ -44,7 +44,8 @@ fn invalid<T>(message: impl Into<String>) -> Result<T> {
 
 /// The page that the browser shows.
 pub fn html() -> String {
-    include_str!("web/viewer.html").replace("__LOGO__", &BASE64_STANDARD.encode(include_bytes!("web/logo.png")))
+    include_str!("web/viewer.html")
+        .replace("__LOGO__", &BASE64_STANDARD.encode(include_bytes!("../../../assets/icon.svg")))
 }
 
 struct File {

@@ -2,6 +2,7 @@
 
   python parity/server.py <reference-url> <port-url> <folder with PDFs>
 """
+import base64
 import json
 import os
 import re
@@ -105,7 +106,17 @@ def ask(base, case):
     answer = requests.request(method, base + path, timeout=600, **kwargs)
     kind = answer.headers.get("Content-Type")
     if not kind or not kind.startswith("application/json"):
-        return answer.status_code, kind, answer.text
+        text = answer.text
+        if (method, path) == ("GET", "/") and base == reference:
+            # The port has a name and a picture of its own, not Datalab's, and no
+            # advertisements. All else on the page is compared.
+            logo = re.search('data:image/png;base64,([^"]+)', text)[1]
+            icon = base64.b64encode((Path(__file__).parent.parent / "assets/icon.svg").read_bytes()).decode()
+            for theirs, ours in json.loads((Path(__file__).parent / "viewer_page.json").read_text()):
+                theirs, ours = theirs.replace("__LOGO__", logo), ours.replace("__LOGO__", icon)
+                assert text.count(theirs) == 1, theirs[:100]
+                text = text.replace(theirs, ours)
+        return answer.status_code, kind, text
     value = answer.json()
     # How the JSON is written: without spaces, characters as they are.
     kind += " compact" if json.dumps(value, ensure_ascii=False, separators=(",", ":")) == answer.text else " in another style"
