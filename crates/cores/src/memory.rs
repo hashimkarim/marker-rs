@@ -31,18 +31,29 @@ fn own() -> u64 {
             return limit.rlim_cur.saturating_sub(used_by(std::process::id()).unwrap_or(0));
         }
     }
+    #[cfg(windows)]
+    if let Some(limit) = crate::windows::own_limit() {
+        return limit.saturating_sub(used_by(std::process::id()).unwrap_or(0));
+    }
     u64::MAX
 }
 
 /// The memory that a process has asked for, as [`limit`] counts it. `None` where
 /// the system does not tell.
 pub fn used_by(process: u32) -> Option<u64> {
-    field(&std::fs::read_to_string(format!("/proc/{process}/status")).ok()?, "VmData:")
+    #[cfg(windows)]
+    {
+        crate::windows::used_by(process)
+    }
+    #[cfg(not(windows))]
+    {
+        field(&std::fs::read_to_string(format!("/proc/{process}/status")).ok()?, "VmData:")
+    }
 }
 
 /// Limits the memory of a child process. When it is used up, a request for more
-/// fails, which ends a Rust program. False where there is no such limit: only
-/// Linux counts all memory of a process for it.
+/// fails, which ends a Rust program. False where there is no such limit: macOS
+/// does not count all memory of a process for one.
 pub fn limit(process: u32, bytes: u64) -> bool {
     #[cfg(target_os = "linux")]
     {
@@ -57,7 +68,11 @@ pub fn limit(process: u32, bytes: u64) -> bool {
             libc::prlimit(id, libc::RLIMIT_DATA, &new, std::ptr::null_mut()) == 0
         }
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        crate::windows::limit(process, bytes)
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         let _ = (process, bytes);
         false
@@ -70,38 +85,35 @@ fn most() -> u64 {
     system().unwrap_or(UNKNOWN).saturating_add(swap).min(group(Path::new("/"), swap).unwrap_or(u64::MAX)).min(own())
 }
 
-#[cfg(target_os = "macos")]
+/// What can be swapped out of the memory.
 fn swap() -> u64 {
-    // It grows as long as there is room on the disk.
-    u64::MAX
-}
-
-#[cfg(not(target_os = "macos"))]
-fn swap() -> u64 {
+    #[cfg(target_os = "macos")]
+    return crate::macos::swap();
+    #[cfg(windows)]
+    return crate::windows::free().map_or(0, |(memory, all)| all.saturating_sub(memory));
+    #[cfg(not(any(target_os = "macos", windows)))]
     std::fs::read_to_string("/proc/meminfo").ok().and_then(|info| field(&info, "SwapFree:")).unwrap_or(0)
 }
 
 /// A number of `/proc/meminfo`, in bytes.
-#[cfg_attr(target_os = "macos", allow(dead_code))]
+#[cfg_attr(windows, allow(dead_code))]
 fn field(info: &str, name: &str) -> Option<u64> {
     let value = info.lines().find_map(|l| l.strip_prefix(name))?;
     value.split_whitespace().next()?.parse::<u64>().ok().map(|kb| kb * 1024)
 }
 
-#[cfg(target_os = "macos")]
 fn system() -> Option<u64> {
-    // macOS has no single number for what is free; half of all is a safe guess.
-    let output = std::process::Command::new("sysctl").args(["-n", "hw.memsize"]).output().ok()?;
-    String::from_utf8_lossy(&output.stdout).trim().parse::<u64>().ok().map(|total| total / 2)
-}
-
-#[cfg(not(target_os = "macos"))]
-fn system() -> Option<u64> {
+    #[cfg(target_os = "macos")]
+    return crate::macos::available();
+    // The system may have promised all memory although much of it is not used.
+    #[cfg(windows)]
+    return crate::windows::free().map(|(memory, all)| memory.min(all));
+    #[cfg(not(any(target_os = "macos", windows)))]
     available_in(&std::fs::read_to_string("/proc/meminfo").ok()?)
 }
 
 /// `MemAvailable` of `/proc/meminfo`. Kernels before 3.14 do not have it.
-#[cfg_attr(target_os = "macos", allow(dead_code))]
+#[cfg_attr(any(target_os = "macos", windows), allow(dead_code))]
 fn available_in(info: &str) -> Option<u64> {
     field(info, "MemAvailable:").or_else(|| Some(field(info, "MemFree:")? + field(info, "Cached:")?))
 }
@@ -193,6 +205,8 @@ mod tests {
         assert_eq!(available_in("MemTotal: 100 kB\nMemFree: 10 kB\nBuffers: 1 kB\nCached: 20 kB\n"), Some(30720));
         assert_eq!(available_in(""), None);
         assert!(available() > 0);
+        // Every system that the programs are made for says how much there is.
+        assert!(system().is_some());
     }
 
     fn files(name: &str, files: &[(&str, &str)]) -> PathBuf {
@@ -242,6 +256,38 @@ mod tests {
         assert_eq!(group(&root, 1000), Some(900));
         std::fs::remove_dir_all(root).unwrap();
         assert_eq!(group(&files("none", &[("proc/self/cgroup", "0::/\n")]), 0), None);
+    }
+
+    /// The test starts itself as the child. macOS has no such limit.
+    #[cfg(any(target_os = "linux", windows))]
+    #[test]
+    fn limits_a_child() {
+        use std::io::{BufRead, Write};
+        use std::process::{Command, Stdio};
+        const CHILD: &str = "CORES_TEST_CHILD";
+        const NEEDED: usize = 1 << 30;
+        if std::env::var_os(CHILD).is_some() {
+            std::io::stdin().lock().read_line(&mut String::new()).unwrap();
+            let mut memory = Vec::<u8>::new();
+            println!("it was {}", if memory.try_reserve_exact(NEEDED).is_ok() { "given" } else { "refused" });
+            return;
+        }
+        for (more, answer) in [(NEEDED as u64 / 4, "it was refused"), (NEEDED as u64 * 2, "it was given")] {
+            let mut child = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "memory::tests::limits_a_child", "--nocapture"])
+                .env(CHILD, "1")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap();
+            // Twice, as a worker gets a new limit for each document.
+            for more in [1 << 40, more] {
+                assert!(limit(child.id(), used_by(child.id()).unwrap() + more));
+            }
+            child.stdin.take().unwrap().write_all(b"\n").unwrap();
+            let output = child.wait_with_output().unwrap();
+            assert!(String::from_utf8_lossy(&output.stdout).contains(answer), "{output:?}");
+        }
     }
 
     #[test]

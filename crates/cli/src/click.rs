@@ -340,6 +340,17 @@ fn no_such_option(name: &str, options: &[Opt]) -> String {
 
 /// The width of help pages in this terminal.
 fn width() -> usize {
+    #[cfg(windows)]
+    let columns = || {
+        use windows_sys::Win32::System::Console::{GetConsoleScreenBufferInfo, GetStdHandle, STD_OUTPUT_HANDLE};
+        // SAFETY: the call only writes to the struct, for which zeros are valid.
+        unsafe {
+            let mut screen = std::mem::zeroed();
+            (GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &mut screen) != 0)
+                .then(|| (screen.srWindow.Right - screen.srWindow.Left + 1).max(0) as usize)
+        }
+    };
+    #[cfg(not(windows))]
     let columns = || {
         // SAFETY: the call only writes to the struct, for which zeros are valid.
         unsafe {

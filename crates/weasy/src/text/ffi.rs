@@ -4,7 +4,10 @@
 #![allow(non_snake_case)]
 
 use std::ffi::{c_char, c_double, c_float, c_int, c_uint, c_void};
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+
+use libloading::Library;
 
 /// Pango's units in a pixel.
 pub const SCALE: f64 = 1024.0;
@@ -95,8 +98,88 @@ pub struct PangoLayoutLine {
     pub flags: c_uint,
 }
 
+/// A library, by its name without what differs from system to system. The
+/// folder where the first one is has to have the others too, as those of two
+/// installations do not fit together.
+fn open(name: &str, version: &str, folder: &mut Option<PathBuf>) -> Result<Library, String> {
+    let mut failed = None;
+    for candidate in candidates(name, version, folder.as_deref()) {
+        // SAFETY: loading these libraries has no effect on this program.
+        #[cfg(windows)]
+        let library = unsafe {
+            use libloading::os::windows;
+            // What a library needs is searched where it is itself.
+            let flags = if candidate.is_absolute() { windows::LOAD_WITH_ALTERED_SEARCH_PATH } else { 0 };
+            windows::Library::load_with_flags(&candidate, flags).map(Library::from)
+        };
+        #[cfg(not(windows))]
+        let library = unsafe { Library::new(&candidate) };
+        match library {
+            Ok(library) => {
+                folder.get_or_insert_with(|| candidate.parent().map(Path::to_owned).unwrap_or_default());
+                return Ok(library);
+            }
+            // The first says what is missing by its usual name.
+            Err(error) => failed = failed.or(Some(error)),
+        }
+    }
+    let error = failed.map(|e| e.to_string()).unwrap_or_default();
+    Err(if cfg!(target_os = "linux") {
+        error
+    } else {
+        format!("HTML and Office files need Pango, which was not found ({INSTALL}): {error}")
+    })
+}
+
+const INSTALL: &str = if cfg!(windows) {
+    "install MSYS2 and run `pacman -S mingw-w64-ucrt-x86_64-pango` in it"
+} else {
+    "run `brew install pango`"
+};
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn candidates(name: &str, version: &str, _: Option<&Path>) -> Vec<PathBuf> {
+    vec![format!("lib{name}.so.{version}").into()]
+}
+
+/// The loader does not look in Homebrew's folder, nor in that of MacPorts.
+#[cfg(target_os = "macos")]
+fn candidates(name: &str, version: &str, folder: Option<&Path>) -> Vec<PathBuf> {
+    let file = format!("lib{name}.{version}.dylib");
+    match folder {
+        Some(folder) => vec![folder.join(file)],
+        None => ["", "/opt/homebrew/lib", "/opt/local/lib", "/usr/local/lib"].map(|f| Path::new(f).join(&file)).into(),
+    }
+}
+
+/// `WEASYPRINT_DLL_DIRECTORIES`, as WeasyPrint has it, then `PATH`, then the
+/// usual folders of MSYS2 and of the GTK runtime.
+#[cfg(windows)]
+fn candidates(name: &str, version: &str, folder: Option<&Path>) -> Vec<PathBuf> {
+    let files = [format!("lib{name}-{version}.dll"), format!("{name}-{version}.dll"), format!("{name}.dll")];
+    let list = |name: &str| -> Vec<PathBuf> {
+        std::env::var_os(name).map(|v| std::env::split_paths(&v).collect()).unwrap_or_default()
+    };
+    let mut folders = match folder {
+        Some(folder) => vec![folder.to_owned()],
+        None => [list("WEASYPRINT_DLL_DIRECTORIES"), list("PATH")].concat(),
+    };
+    if folder.is_none() {
+        const USUAL: [&str; 3] =
+            [r"C:\msys64\ucrt64\bin", r"C:\msys64\mingw64\bin", r"C:\Program Files\GTK3-Runtime Win64\bin"];
+        folders.extend(USUAL.map(PathBuf::from));
+    }
+    let paths = folders.iter().filter(|f| f.is_absolute()).flat_map(|f| files.iter().map(move |file| f.join(file)));
+    let mut found: Vec<PathBuf> = paths.filter(|p| p.is_file()).collect();
+    if found.is_empty() {
+        // For the message.
+        found.push(files[0].clone().into());
+    }
+    found
+}
+
 macro_rules! libraries {
-    ($($library:literal { $(fn $name:ident($($argument:ident: $kind:ty),* $(,)?) $(-> $result:ty)?;)* })*) => {
+    ($($library:literal $version:literal { $(fn $name:ident($($argument:ident: $kind:ty),* $(,)?) $(-> $result:ty)?;)* })*) => {
         /// The functions of all libraries.
         pub struct Api {
             $($(pub $name: unsafe extern "C" fn($($argument: $kind),*) $(-> $result)?,)*)*
@@ -108,11 +191,10 @@ macro_rules! libraries {
             /// The libraries must have functions with these arguments.
             unsafe fn load() -> Result<Api, String> {
                 let text = |e: libloading::Error| e.to_string();
+                let mut folder = None;
                 $(
                     // They are never closed.
-                    let library = std::mem::ManuallyDrop::new(
-                        unsafe { libloading::Library::new($library) }.map_err(text)?
-                    );
+                    let library = std::mem::ManuallyDrop::new(open($library, $version, &mut folder)?);
                     $(
                         let $name = *unsafe { library.get(concat!(stringify!($name), "\0").as_bytes()) }
                             .map_err(text)?;
@@ -125,12 +207,12 @@ macro_rules! libraries {
 }
 
 libraries! {
-    "libgobject-2.0.so.0" {
+    "gobject-2.0" "0" {
         fn g_object_unref(object: *mut c_void);
         fn g_object_ref(object: *mut c_void) -> *mut c_void;
         fn g_free(memory: *mut c_void);
     }
-    "libpango-1.0.so.0" {
+    "pango-1.0" "0" {
         fn pango_layout_new(context: *mut PangoContext) -> *mut PangoLayout;
         fn pango_layout_set_width(layout: *mut PangoLayout, width: c_int);
         fn pango_layout_get_attributes(layout: *mut PangoLayout) -> *mut PangoAttrList;
@@ -199,13 +281,13 @@ libraries! {
             count: c_int,
         );
     }
-    "libpangoft2-1.0.so.0" {
+    "pangoft2-1.0" "0" {
         fn pango_ft2_font_map_new() -> *mut PangoFontMap;
         fn pango_fc_font_map_set_config(map: *mut PangoFontMap, config: *mut FcConfig);
         fn pango_fc_font_map_config_changed(map: *mut PangoFontMap);
         fn pango_fc_font_map_get_hb_face(map: *mut PangoFontMap, font: *mut PangoFont) -> *mut HbFace;
     }
-    "libfontconfig.so.1" {
+    "fontconfig" "1" {
         fn FcInitLoadConfigAndFonts() -> *mut FcConfig;
         fn FcConfigDestroy(config: *mut FcConfig);
         fn FcConfigAppFontAddFile(config: *mut FcConfig, file: *const c_char) -> c_int;
@@ -220,7 +302,7 @@ libraries! {
         ) -> c_int;
         fn FcFontMatch(config: *mut FcConfig, pattern: *mut FcPattern, result: *mut c_int) -> *mut FcPattern;
     }
-    "libharfbuzz.so.0" {
+    "harfbuzz" "0" {
         fn hb_face_destroy(face: *mut HbFace);
         fn hb_face_reference_blob(face: *mut HbFace) -> *mut HbBlob;
         fn hb_face_get_index(face: *const HbFace) -> c_uint;
@@ -237,7 +319,7 @@ libraries! {
         fn hb_version_atleast(major: c_uint, minor: c_uint, micro: c_uint) -> c_int;
         fn hb_set_add_sorted_array(set: *mut HbSet, codes: *const c_uint, count: c_uint);
     }
-    "libharfbuzz-subset.so.0" {
+    "harfbuzz-subset" "0" {
         fn hb_subset_input_create_or_fail() -> *mut HbSubsetInput;
         fn hb_subset_input_destroy(input: *mut HbSubsetInput);
         fn hb_subset_input_glyph_set(input: *mut HbSubsetInput) -> *mut HbSet;

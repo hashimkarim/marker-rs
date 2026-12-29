@@ -179,6 +179,8 @@ pub fn ensure(name: &str) -> String {
     // `std::path::absolute` keeps `..`, Python's `abspath` does not.
     let mut parts = Vec::new();
     let path = path.to_string_lossy();
+    // Windows has `C:\x`, which is `/C:/x` in an address.
+    let path = if cfg!(windows) { path.trim_start_matches(r"\\?\").replace('\\', "/") } else { path.into_owned() };
     for part in path.split('/').filter(|part| !part.is_empty() && *part != ".") {
         if part == ".." {
             parts.pop();
@@ -188,7 +190,7 @@ pub fn ensure(name: &str) -> String {
     }
     let mut url = "file://".to_owned();
     for byte in format!("/{}{}", parts.join("/"), if is_folder && !parts.is_empty() { "/" } else { "" }).bytes() {
-        if byte.is_ascii_alphanumeric() || b"_.-~/".contains(&byte) {
+        if byte.is_ascii_alphanumeric() || b"_.-~/".contains(&byte) || cfg!(windows) && byte == b':' {
             url.push(byte as char);
         } else {
             url += &format!("%{byte:02X}");

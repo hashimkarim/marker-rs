@@ -32,7 +32,11 @@ fn account_file() -> Result<Option<Value>> {
     let named = std::env::var_os("GOOGLE_APPLICATION_CREDENTIALS").filter(|p| !p.is_empty()).map(PathBuf::from);
     let is_named = named.is_some();
     let config = std::env::var_os("CLOUDSDK_CONFIG").map(PathBuf::from);
-    let config = config.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config/gcloud")));
+    let usual = || match std::env::var_os("APPDATA") {
+        Some(folder) if cfg!(windows) => Some(PathBuf::from(folder).join("gcloud")),
+        _ => Some(pyext::env::home()?.join(".config/gcloud")),
+    };
+    let config = config.or_else(usual);
     let Some(path) = named.or_else(|| Some(config?.join("application_default_credentials.json"))) else {
         return Ok(None);
     };

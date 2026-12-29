@@ -7,6 +7,7 @@
 use std::cell::Cell;
 use std::ffi::{CString, c_int, c_ulong, c_void};
 use std::fmt;
+#[cfg(not(windows))]
 use std::fs::File;
 use std::mem::ManuallyDrop;
 use std::path::{Path, PathBuf};
@@ -15,6 +16,8 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+#[cfg(windows)]
+mod copies;
 mod marks;
 mod sys;
 pub use marks::Mark;
@@ -55,13 +58,24 @@ pub const PAGEOBJ_FORM: i32 = 5;
 struct LibInner {
     /// Only taken when this is dropped.
     fns: ManuallyDrop<Fns>,
-    /// The copy in memory that the library was loaded from. The loader knows
-    /// libraries by path, so its number may not be used again before.
-    _copy: Option<File>,
+    /// What the library was loaded from, if that is a copy.
+    _copy: Option<Copy>,
 }
+
+/// A copy in memory. The loader knows libraries by path, so its number may not
+/// be used again before the library is unloaded.
+#[cfg(not(windows))]
+type Copy = File;
+#[cfg(windows)]
+use copies::Copy;
 
 impl Drop for LibInner {
     fn drop(&mut self) {
+        // On Windows the values of the main thread go after the exit handlers,
+        // the first of which keeps the lock.
+        if cfg!(windows) && EXITS.load(Ordering::SeqCst) {
+            return;
+        }
         let _loader = loader();
         // SAFETY: nothing uses the library after this.
         unsafe {
@@ -83,9 +97,11 @@ fn loader() -> MutexGuard<'static, ()> {
     LOADER.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Whether the process ends.
+static EXITS: AtomicBool = AtomicBool::new(false);
+
 /// The first of the exit handlers: from here on no instance comes or goes.
 extern "C" fn keep_instances() {
-    static EXITS: AtomicBool = AtomicBool::new(false);
     if !EXITS.swap(true, Ordering::SeqCst) {
         std::mem::forget(loader());
     }
@@ -129,7 +145,7 @@ impl Lib {
         Self::load_from(path, None)
     }
 
-    fn load_from(path: &Path, copy: Option<File>) -> Result<Self> {
+    fn load_from(path: &Path, copy: Option<Copy>) -> Result<Self> {
         let _loader = loader();
         let library = unsafe { libloading::Library::new(path) }
             .map_err(|e| Error::new(format!("cannot load PDFium from {}: {e}", path.display())))?;
@@ -191,11 +207,19 @@ impl Lib {
                 }
             }
         }
-        // A folder that only this user can use; it is deleted at the end.
-        let folder = tempfile::tempdir().map_err(failed)?;
-        let copy = folder.path().join(library_name());
-        std::fs::copy(path, &copy).map_err(failed)?;
-        Self::load(&copy)
+        #[cfg(windows)]
+        {
+            let copy = Copy::of(path).map_err(failed)?;
+            Self::load_from(&copy.path().to_owned(), Some(copy))
+        }
+        #[cfg(not(windows))]
+        {
+            // A folder that only this user can use; it is deleted at the end.
+            let folder = tempfile::tempdir().map_err(failed)?;
+            let copy = folder.path().join(library_name());
+            std::fs::copy(path, &copy).map_err(failed)?;
+            Self::load(&copy)
+        }
     }
 
     pub fn open(&self, path: &Path, password: Option<&str>) -> Result<Document> {

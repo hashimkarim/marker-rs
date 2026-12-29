@@ -2,6 +2,7 @@
 //! any case, and a `local.env` file for what is not set.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::str::FromStr;
 use std::sync::OnceLock;
 
@@ -33,6 +34,11 @@ fn local() -> &'static HashMap<String, String> {
 pub fn var(name: &str) -> Option<String> {
     let any_case = || std::env::vars().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|v| v.1);
     std::env::var(name).ok().or_else(any_case).or_else(|| local().get(&name.to_lowercase()).cloned())
+}
+
+/// The user's folder, as Python's `expanduser` finds it.
+pub fn home() -> Option<PathBuf> {
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)
 }
 
 /// A setting that is a number.

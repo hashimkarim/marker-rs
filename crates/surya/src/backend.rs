@@ -12,7 +12,8 @@ use serde_json::Value;
 use crate::client::{Answer, Client, END_MARKERS, Request, encode_png, scale_to_fit, strip_end_marker};
 use crate::hub::{home, hub_file};
 use crate::server::{
-    Server, SpawnError, Started, attach, find_or_start, first_model, split_words, start_process, state_dir, which,
+    Server, SpawnError, Started, attach, find_or_start, first_model, is_forbidden, split_words, start_process,
+    state_dir, which,
 };
 use crate::settings::Settings;
 use crate::{LOGGER, Result, http, regex, shut_down};
@@ -196,7 +197,7 @@ fn llama_files(settings: &Settings) -> Result<[PathBuf; 2]> {
 fn is_loopback_blocked() -> bool {
     let address = std::net::SocketAddr::from(([127, 0, 0, 1], 9));
     let tried = std::net::TcpStream::connect_timeout(&address, Duration::from_millis(200));
-    tried.is_err_and(|e| e.raw_os_error() == Some(libc::EPERM))
+    tried.is_err_and(|e| is_forbidden(&e))
 }
 
 /// The arguments that `llama-server` and `llama-cli` share.

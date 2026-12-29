@@ -409,6 +409,7 @@ name = "cores"
 version = "2.2.1"
 dependencies = [
  "libc",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1096,6 +1097,7 @@ dependencies = [
  "surya",
  "tempfile",
  "tokio",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

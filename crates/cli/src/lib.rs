@@ -137,7 +137,12 @@ fn stop_on_signal() {
         // The other threads may still convert. `exit` would take the libraries
         // apart that they are in, and crash.
         // SAFETY: ends the process at once; what was printed is written.
-        unsafe { libc::_exit(130) }
+        #[cfg(not(windows))]
+        unsafe {
+            libc::_exit(130)
+        }
+        #[cfg(windows)]
+        worker::end(std::process::id(), 130);
     });
     if let Err(e) = set {
         marker::log::warning(&format!("Cannot handle signals: {e}"));
@@ -151,9 +156,10 @@ fn skill(values: &Values) -> Result<bool> {
         return Ok(true);
     }
     let Some(dir) = text(values, "install_skill").filter(|d| !d.is_empty()) else { return Ok(false) };
-    let home = || std::env::var_os("HOME").map(PathBuf::from);
-    let dir = match dir.strip_prefix('~').filter(|rest| rest.is_empty() || rest.starts_with('/')).zip(home()) {
-        Some((rest, home)) => home.join(rest.trim_start_matches('/')),
+    let is_separator = |c| std::path::is_separator(c);
+    let rest = dir.strip_prefix('~').filter(|rest| rest.is_empty() || rest.starts_with(is_separator));
+    let dir = match rest.zip(pyext::env::home()) {
+        Some((rest, home)) => home.join(rest.trim_start_matches(is_separator)),
         None => PathBuf::from(dir),
     };
     std::fs::create_dir_all(&dir)?;
@@ -164,7 +170,8 @@ fn skill(values: &Values) -> Result<bool> {
     }
     let file = dir.join("SKILL.md");
     std::fs::write(&file, SKILL)?;
-    print(&format!("Installed Marker skill to {}\n", file.display()));
+    // Windows marks the paths that `canonicalize` gives.
+    print(&format!("Installed Marker skill to {}\n", file.display().to_string().trim_start_matches(r"\\?\")));
     Ok(true)
 }
 

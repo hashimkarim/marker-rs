@@ -174,7 +174,13 @@ fn stop_process(child: &mut Child, name: &str) {
     }
     // SAFETY: the process is a child that was not waited for, so its number
     // still belongs to it.
-    unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) };
+    #[cfg(not(windows))]
+    unsafe {
+        libc::kill(pid as libc::pid_t, libc::SIGTERM)
+    };
+    // Windows cannot ask, and neither does Python there.
+    #[cfg(windows)]
+    child.kill().ok();
     for _ in 0..100 {
         if !matches!(child.try_wait(), Ok(None)) {
             LOGGER.info(&format!("Stopped {name} (pid {pid})"));
@@ -213,6 +219,13 @@ pub fn start_process(command: &mut Command, backend: &str) -> Result<Started> {
                 Ok(())
             })
         };
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        /// Ctrl-C in the console is for this program, which then stops it.
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x200;
+        command.creation_flags(CREATE_NEW_PROCESS_GROUP);
     }
     Ok(Started::Process(command.spawn()?))
 }
@@ -276,7 +289,7 @@ fn free_port() -> Result<u16> {
 /// Waits until this process alone may start a server.
 fn lock(backend: &str) -> Result<File> {
     let path = state_dir().join(format!("{backend}_server.lock"));
-    let file = File::options().create(true).append(true).open(&path)?;
+    let file = File::options().create(true).read(true).append(true).open(&path)?;
     let deadline = Instant::now() + Duration::from_secs(120);
     loop {
         match file.try_lock() {
@@ -289,6 +302,13 @@ fn lock(backend: &str) -> Result<File> {
     }
 }
 
+/// Whether the system does not allow a connection.
+pub fn is_forbidden(error: &std::io::Error) -> bool {
+    /// `WSAEACCES`
+    const NO_ACCESS: i32 = 10013;
+    error.raw_os_error() == Some(if cfg!(windows) { NO_ACCESS } else { libc::EPERM })
+}
+
 /// Whether the server got ready in time.
 fn wait_for_health(base: &str, seconds: f64, running: &mut Running) -> bool {
     let deadline = Instant::now() + Duration::from_secs_f64(seconds);
@@ -296,7 +316,7 @@ fn wait_for_health(base: &str, seconds: f64, running: &mut Running) -> bool {
     while Instant::now() < deadline {
         match health(base, 1.0) {
             Ok(true) => return true,
-            Err(ureq::Error::Io(e)) if e.raw_os_error() == Some(libc::EPERM) => {
+            Err(ureq::Error::Io(e)) if is_forbidden(&e) => {
                 forbidden += 1;
                 if forbidden >= 2 {
                     let message = "blocked by OS sandbox; aborting health wait.";
@@ -395,7 +415,8 @@ pub fn which(name: &str) -> Option<PathBuf> {
         let may_run = true;
         p.is_file() && may_run
     };
-    std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(name)).find(is_program)
+    let name = if cfg!(windows) && Path::new(name).extension().is_none() { format!("{name}.exe") } else { name.into() };
+    std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(&name)).find(is_program)
 }
 
 /// `shlex.split`

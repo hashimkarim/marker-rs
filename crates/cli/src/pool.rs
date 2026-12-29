@@ -87,7 +87,8 @@ fn lacks_memory(answer: &Result<String>) -> bool {
 }
 
 impl Pool {
-    pub fn new(plan: Plan) -> Self {
+    pub fn new(mut plan: Plan) -> Self {
+        plan.most = plan.most.min(cores::at_once());
         Pool { plan, state: Mutex::default(), changed: Condvar::new(), surya: Mutex::default() }
     }
 

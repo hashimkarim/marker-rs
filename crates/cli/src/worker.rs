@@ -17,7 +17,27 @@ static WORKERS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 pub fn stop_all() {
     for &id in WORKERS.lock().unwrap_or_else(PoisonError::into_inner).iter() {
         // SAFETY: the process is a child that nobody has waited for yet.
-        unsafe { libc::kill(id as libc::pid_t, libc::SIGTERM) };
+        #[cfg(not(windows))]
+        unsafe {
+            libc::kill(id as libc::pid_t, libc::SIGTERM)
+        };
+        #[cfg(windows)]
+        end(id, 1);
+    }
+}
+
+/// Ends a process at once. Windows has no signal that asks it to end.
+#[cfg(windows)]
+pub fn end(id: u32, code: u32) {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
+    // SAFETY: the handle is checked, used and closed here.
+    unsafe {
+        let process = OpenProcess(PROCESS_TERMINATE, 0, id);
+        if !process.is_null() {
+            TerminateProcess(process, code);
+            CloseHandle(process);
+        }
     }
 }
 

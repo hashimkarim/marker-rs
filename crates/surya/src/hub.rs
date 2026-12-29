@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use crate::{LOGGER, Result};
 
 pub fn home() -> PathBuf {
-    var_os("HOME").map_or_else(PathBuf::new, PathBuf::from)
+    pyext::env::home().unwrap_or_default()
 }
 
 /// `$XDG_CACHE_HOME`, or `~/.cache`.
@@ -50,7 +50,12 @@ fn save(mut body: ureq::Body, to: &Path) -> Result<()> {
     let name = to.file_name().unwrap_or_default().to_string_lossy();
     let part = to.with_file_name(format!(".{name}.{}.tmp", std::process::id()));
     std::io::copy(&mut body.as_reader(), &mut fs::File::create(&part)?)?;
-    fs::rename(&part, to)?;
+    fs::rename(&part, to).or_else(|e| {
+        // Windows does not replace a file that another process has open, which
+        // then has downloaded the same.
+        fs::remove_file(&part).ok();
+        if to.exists() { Ok(()) } else { Err(e) }
+    })?;
     Ok(())
 }
 

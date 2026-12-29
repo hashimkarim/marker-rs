@@ -1,8 +1,11 @@
 //! How many processor cores the port uses, and work on several of them.
 
+#[cfg(target_os = "macos")]
+mod macos;
 pub mod memory;
+#[cfg(windows)]
+mod windows;
 
-use std::collections::HashSet;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread::available_parallelism;
@@ -10,16 +13,21 @@ use std::thread::available_parallelism;
 /// Memory that reading one page can take, in bytes.
 const PAGE_MEMORY: u64 = 1_500_000_000;
 
-/// The processor cores, without those that hyper-threading adds.
+/// The processor cores, without those that hyper-threading adds. On macOS no
+/// more than `--cpu_limit` leaves, as the system does not keep to it.
 pub fn physical() -> Option<usize> {
     #[cfg(target_os = "macos")]
     {
-        let output = std::process::Command::new("sysctl").args(["-n", "hw.physicalcpu"]).output().ok()?;
-        String::from_utf8_lossy(&output.stdout).trim().parse().ok()
+        let cores = macos::number(c"hw.physicalcpu")? as usize;
+        Some(cores.min(at_once())).filter(|n| *n > 0)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
     {
-        let mut cores = HashSet::new();
+        windows::cores().map(|cores| cores.len())
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let mut cores = std::collections::HashSet::new();
         for entry in std::fs::read_dir("/sys/devices/system/cpu").ok()?.flatten() {
             let topology = entry.path().join("topology");
             let list = std::fs::read(topology.join("core_cpus_list"));
@@ -27,6 +35,25 @@ pub fn physical() -> Option<usize> {
         }
         Some(cores.len()).filter(|n| *n > 0)
     }
+}
+
+/// How many processes may work at a time: a limit that is made of threads only
+/// holds if there are not more processes than threads.
+pub fn at_once() -> usize {
+    #[cfg(target_os = "macos")]
+    if let Some(threads) = macos::cap() {
+        return threads;
+    }
+    usize::MAX
+}
+
+/// The processors that this process may use.
+fn usable() -> usize {
+    #[cfg(windows)]
+    if let Ok(mask) = windows::mask() {
+        return (mask.count_ones() as usize).max(1);
+    }
+    available_parallelism().map_or(1, usize::from).min(at_once())
 }
 
 /// The share of this process where several work at a time; 0 for all cores.
@@ -40,7 +67,7 @@ pub fn limit(cores: usize) {
 /// The cores that reading pages may use: those the process may run on, fewer
 /// where memory was short when it began.
 pub fn allowed() -> usize {
-    let usable = available_parallelism().map_or(1, usize::from);
+    let usable = usable();
     let cores = match SHARE.load(Ordering::Relaxed) {
         0 => physical().map_or(usable, |p| p.min(usable)),
         // Whoever gave it has thought of the memory.
@@ -79,14 +106,40 @@ pub fn cap(percent: usize) -> std::io::Result<usize> {
     Ok(kept.len())
 }
 
-#[cfg(not(target_os = "linux"))]
+/// The same on Windows, where children have the processors and the priority of
+/// their parent, too.
+#[cfg(windows)]
+pub fn cap(percent: usize) -> std::io::Result<usize> {
+    let mask = windows::mask()?;
+    let usable: Vec<usize> = (0..usize::BITS as usize).filter(|cpu| mask >> cpu & 1 == 1).collect();
+    let cores = windows::cores().unwrap_or_default();
+    let core = |cpu: usize| match cores.iter().position(|core| core >> cpu & 1 == 1) {
+        Some(core) => core.to_string(),
+        None => format!("processor {cpu}"),
+    };
+    let kept = share(&usable, core, percent);
+    windows::set_mask(kept.iter().fold(0, |mask, cpu| mask | 1 << cpu))?;
+    Ok(kept.len())
+}
+
+/// macOS cannot keep a program to some processors. There this process and its
+/// workers use only so many threads at a time, with a lower priority. Programs
+/// of others that they start get the lower priority alone.
+#[cfg(target_os = "macos")]
+pub fn cap(percent: usize) -> std::io::Result<usize> {
+    let threads = (usable() * percent / 100).max(1);
+    macos::set_cap(threads);
+    Ok(threads)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 pub fn cap(_: usize) -> std::io::Result<usize> {
-    Err(std::io::Error::other("only Linux can limit the processors of a program"))
+    Err(std::io::Error::other("this system cannot limit the processors of a program"))
 }
 
 /// `percent` of the processors, rounded down but at least one. Those that share
 /// a core come last, as two on one core do little more than one.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", windows, test))]
 fn share(usable: &[usize], core: impl Fn(usize) -> String, percent: usize) -> Vec<usize> {
     let mut seen = std::collections::HashMap::new();
     let mut ranked: Vec<(usize, usize)> = Vec::new();

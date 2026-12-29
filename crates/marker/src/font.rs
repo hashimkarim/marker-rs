@@ -12,7 +12,7 @@ pub fn path() -> Result<PathBuf> {
     let setting = |name: &str| env::var(name).filter(|v| !v.is_empty());
     let name = setting("FONT_NAME").unwrap_or_else(|| "GoNotoCurrent-Regular.ttf".into());
     let cache = || {
-        let own = || PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".cache");
+        let own = || env::home().unwrap_or_default().join(".cache");
         setting("XDG_CACHE_HOME").map_or_else(own, PathBuf::from).join("datalab/marker/fonts")
     };
     let folder = || setting("FONT_DIR").map_or_else(cache, PathBuf::from).join(&name);

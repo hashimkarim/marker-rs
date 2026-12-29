@@ -158,11 +158,12 @@ fn added() -> [Opt; 2] {
 }
 
 fn cpu_limit() -> Opt {
-    Opt::new(
-        ADDED[1],
-        Kind::Int,
-        "Use at most this percentage of the processor, from 1 to 100, and let other programs go first. Not in the Python version.",
-    )
+    let help = if cfg!(target_os = "macos") {
+        "Work with only so many threads that they use at most this percentage of the processor, from 1 to 100, and let other programs go first. macOS cannot limit a program itself, so an inference server is not limited. Not in the Python version."
+    } else {
+        "Use at most this percentage of the processor, from 1 to 100, and let other programs go first. Not in the Python version."
+    };
+    Opt::new(ADDED[1], Kind::Int, help)
 }
 
 fn command(name: &'static str, help: &'static str, argument: &'static str, mut options: Vec<Opt>) -> Command {

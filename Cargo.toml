@@ -39,6 +39,7 @@ tokio = { version = "1", features = ["net", "rt-multi-thread", "sync"] }
 ureq = { version = "3", default-features = false, features = ["rustls", "gzip", "json"] }
 unicode-normalization = "0.1"
 crc32fast = "1"
+windows-sys = "0.61"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 encoding_rs = "0.8"
 # Later versions have the new rules for `select`, which Python does not.
