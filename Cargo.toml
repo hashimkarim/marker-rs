@@ -24,7 +24,9 @@ markdown = { path = "crates/markdown" }
 marker = { path = "crates/marker" }
 marker-cli = { path = "crates/cli" }
 indra = { path = "crates/indra" }
-ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-24"] }
+# From api-22 on, ort lets ONNX Runtime choose a device. On macOS that is
+# CoreML, which takes 20 times as long as the processor and gives other results.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-21"] }
 ab_glyph = "0.2"
 axum = { version = "0.8", default-features = false, features = ["http1", "multipart", "tokio"] }
 base64 = "0.22"

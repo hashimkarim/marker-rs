@@ -2,9 +2,9 @@
 //! memory. Windows cannot even delete one that is loaded.
 //!
 //! They are in a folder of this process and are used again once their thread
-//! has unloaded them: both systems examine each new file before they load it,
-//! which takes longer than reading a page. The folder goes when the process
-//! ends, or, if that failed, when another one needs its own.
+//! has unloaded them, so that there are no more than threads at one time. The
+//! folder goes when the process ends, or, if that failed, when another one
+//! needs its own.
 
 use std::io::Result;
 use std::path::{Path, PathBuf};

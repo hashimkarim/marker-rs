@@ -218,15 +218,15 @@ jobs:
           name: out-${{ matrix.system }}
           path: out
 
-  # What the fonts of a system change: PDFium takes them for those that a PDF
-  # names but does not have.
+  # Why resnet.pdf differs on Windows and macOS: PDFium takes the fonts of the
+  # system for those that a PDF names but does not have. With fonts of these
+  # names, the package for Linux differs from itself on the same pages.
   fonts:
     needs: [files, build]
     runs-on: ubuntu-latest
     container: "ubuntu:24.04"
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v5
       - uses: actions/download-artifact@v5
         with:
           name: package-linux-x64
@@ -236,12 +236,33 @@ jobs:
           path: public
       - run: |
           tar xzf marker-rs-linux-x64.tar.gz
-          use() { marker-rs/marker public/files --mode no_ocr --output_dir "$1/markdown"; marker-rs/marker public/files --mode no_ocr --output_format json --output_dir "$1/json"; }
-          rm public/files/*.docx
-          use none
-          apt-get update -q && apt-get install -qy --no-install-recommends fonts-liberation python3
-          use liberation
-          python3 parity/systems.py none liberation fonts || true
+          use() { for mode in no_ocr fast; do marker-rs/marker_single public/files/resnet.pdf --mode $mode --output_format json --output_dir "$1/$mode"; done; }
+          use without
+          apt-get update -q && apt-get install -qy --no-install-recommends fonts-liberation python3-fonttools
+          cat > names.py <<'E'
+          import pathlib
+          from fontTools.ttLib import TTFont
+          names = {"Liberation Sans": "Arial", "Liberation Serif": "Times New Roman"}
+          for path in pathlib.Path("/usr/share/fonts/truetype/liberation").glob("*.ttf"):
+              font = TTFont(path)
+              for record in font["name"].names:
+                  text = str(record)
+                  for old, new in names.items():
+                      text = text.replace(old, new).replace(old.replace(" ", ""), new.replace(" ", ""))
+                  record.string = text
+              font.save(path)
+          E
+          python3 names.py
+          use with
+          cat > pages.py <<'E'
+          import json
+          for mode in ("no_ocr", "fast"):
+              a, b = (json.load(open(f"{d}/{mode}/resnet/resnet.json"))["children"] for d in ("without", "with"))
+              pages = [i for i, (x, y) in enumerate(zip(a, b)) if x != y]
+              print(mode, "differs on the pages", pages, "of", len(a))
+              assert len(a) == len(b) and pages == [0, 4, 7]
+          E
+          python3 pages.py
 
   compare:
     needs: use

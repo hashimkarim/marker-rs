@@ -63,18 +63,37 @@ for mode in no_ocr fast; do
 done
 
 echo "== the server"
-"${clean[@]}" "./marker-rs/marker_server$exe" --port 8765 > server.txt 2>&1 &
+start=("./marker-rs/marker_server$exe")
+if [[ $exe ]]; then
+  # Windows sends the signal of Ctrl-C to a console, not to a process. A group
+  # of processes can be sent the one of Ctrl-Break, which programs get alike.
+  cat > start.py <<'E'
+import os, signal, subprocess, sys, time
+server = subprocess.Popen(sys.argv[1:], creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+while not os.path.exists("stop") and server.poll() is None:
+    time.sleep(0.1)
+if server.poll() is None:
+    server.send_signal(signal.CTRL_BREAK_EVENT)
+sys.exit(server.wait(20))
+E
+  start=("$(command -v python)" start.py "${start[@]}")
+fi
+"${clean[@]}" "${start[@]}" --port 8765 > server.txt 2>&1 &
 server=$!
-for _ in $(seq 100); do curl -sf http://127.0.0.1:8765/info > /dev/null && break; sleep 0.2; done
-curl -sf http://127.0.0.1:8765/info || { cat server.txt; fail "the server does not answer"; }
+for _ in $(seq 100); do curl -sf -m 60 http://127.0.0.1:8765/info > /dev/null && break; sleep 0.2; done
+curl -sf -m 60 http://127.0.0.1:8765/info || { cat server.txt; fail "the server does not answer"; }
+echo
 for mode in no_ocr fast; do
-  curl -sf -F "file=@$sample" -F mode=$mode http://127.0.0.1:8765/marker/upload | tee answer.json
+  curl -sf -m 60 -F "file=@$sample" -F mode=$mode http://127.0.0.1:8765/marker/upload | tee answer.json
   grep -q 'A page to try' answer.json || { cat server.txt; fail "the server did not convert"; }
+  echo
 done
 [[ -z $(ls uploads) ]] || fail "uploads are left"
 # Like Ctrl-C.
-kill -INT $server
-wait $server || true
+if [[ $exe ]]; then touch stop; else kill -INT $server; fi
+state=0
+wait $server || state=$?
+((state == 130)) || { cat server.txt; fail "the server ended with $state"; }
 
 echo "== --cpu_limit"
 used() { # percent of one processor that a command took
