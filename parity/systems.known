@@ -1,0 +1,29 @@
+# What may differ from the Linux package (parity/systems.py):
+# system, file, kinds of differences, largest one of a number, pages
+#
+# resnet.pdf names Helvetica and Times-Roman on the pages 0, 4 and 7 and does not
+# contain them. PDFium then takes Arial and Times New Roman, which Windows and
+# macOS have. The job `fonts` of package.yml shows the same on Linux. Page 8
+# only repeats the number of a heading on page 7.
+macos-arm64 fast/json/resnet/resnet.json number,structure,text 383 0,4,7,8
+macos-arm64 fast/json/resnet/resnet_meta.json number,text 2 -
+macos-arm64 fast/markdown/resnet/resnet.md text 0 -
+macos-arm64 fast/markdown/resnet/resnet_meta.json number,text 2 -
+macos-arm64 no_ocr/json/resnet/resnet.json number,picture,text 0.91 0,4,7
+macos-arm64 no_ocr/json/resnet/resnet_meta.json number 2 -
+macos-arm64 no_ocr/markdown/resnet/_page_0_Figure_9.jpeg picture 0 -
+macos-arm64 no_ocr/markdown/resnet/_page_4_Figure_2.jpeg picture 0 -
+macos-arm64 no_ocr/markdown/resnet/_page_7_Figure_0.jpeg picture 0 -
+macos-arm64 no_ocr/markdown/resnet/_page_7_Figure_2.jpeg picture 0 -
+macos-arm64 no_ocr/markdown/resnet/resnet_meta.json number 2 -
+windows-x64 fast/json/resnet/resnet.json number,structure,text 383 0,4,7,8
+windows-x64 fast/json/resnet/resnet_meta.json number,text 2 -
+windows-x64 fast/markdown/resnet/resnet.md text 0 -
+windows-x64 fast/markdown/resnet/resnet_meta.json number,text 2 -
+windows-x64 no_ocr/json/resnet/resnet.json number,picture,text 0.91 0,4,7
+windows-x64 no_ocr/json/resnet/resnet_meta.json number 2 -
+windows-x64 no_ocr/markdown/resnet/_page_0_Figure_9.jpeg picture 0 -
+windows-x64 no_ocr/markdown/resnet/_page_4_Figure_2.jpeg picture 0 -
+windows-x64 no_ocr/markdown/resnet/_page_7_Figure_0.jpeg picture 0 -
+windows-x64 no_ocr/markdown/resnet/_page_7_Figure_2.jpeg picture 0 -
+windows-x64 no_ocr/markdown/resnet/resnet_meta.json number 2 -

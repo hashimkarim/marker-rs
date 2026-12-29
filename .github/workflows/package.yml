@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main, windows-macos]
-    paths: ["tools/*.sh", "Cargo.lock", "parity/systems.*", ".github/workflows/package.yml"]
+    paths: ["tools/*.sh", "Cargo.toml", "Cargo.lock", "parity/systems.*", ".github/workflows/package.yml"]
 concurrency:
   group: package-${{ github.ref }}
   cancel-in-progress: true
@@ -114,6 +114,9 @@ jobs:
         run: |
           mkdir download && cp ${{ matrix.archive }} download && cd download
           spctl --status || true
+          # The README's way: curl leaves no mark.
+          curl -sSLf --retry 3 -o by-curl https://github.com/$GITHUB_REPOSITORY/releases/latest/download/marker-rs-linux-x64.tar.gz
+          if xattr by-curl | grep quarantine; then exit 1; fi
           xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;$(uuidgen)" ${{ matrix.archive }}
           tar xzf ${{ matrix.archive }}
           codesign -v marker-rs/marker* marker-rs/*.dylib

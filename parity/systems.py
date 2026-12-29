@@ -3,8 +3,8 @@
 
 Compares the outputs that tools/check_package.sh made on two systems, and
 prints a table for people. Text, structure, pictures and numbers have to be the
-same; what may differ is in parity/systems.known, by system and file, with the
-largest difference of numbers that is allowed there. Exit code 1 if anything
+same; what may differ is in parity/systems.known, by system, file and page, with
+the largest difference of numbers that is allowed there. Exit code 1 if anything
 else differs."""
 import base64
 import difflib
@@ -18,13 +18,14 @@ KNOWN = Path(__file__).parent / "systems.known"
 
 
 def known(system):
-    """`system file kinds number`, where `number` is the most that one may differ."""
+    """`system file kinds number pages`, where `number` is the most that one may
+    differ, and `pages` is `-` where the file does not tell pages apart."""
     out = {}
     for line in KNOWN.read_text().splitlines() if KNOWN.exists() else []:
         if line and not line.startswith("#"):
-            name, file, kinds, number = line.split()
+            name, file, kinds, number, pages = line.split()
             if name == system:
-                out[file] = set(kinds.split(",")), float(number)
+                out[file] = set(kinds.split(",")), float(number), None if pages == "-" else set(pages.split(","))
     return out
 
 
@@ -88,8 +89,9 @@ for name in sorted(files | others):
         continue
     kinds = {kind for kind, *_ in found}
     largest = max(size for *_, size in found)
-    may, most = allowed.get(name, (set(), 0))
-    is_known = kinds <= may and largest <= most
+    may, most, may_pages = allowed.get(name, (set(), 0, None))
+    pages = {(re.match(r"\.children\[(\d+)\]", place) or [None, "?"])[1] for _, place, *_ in found}
+    is_known = kinds <= may and largest <= most and (may_pages is None or pages <= may_pages)
     if not is_known:
         bad.append(name)
     counts = ", ".join(f"{sum(f[0] == kind for f in found)} {kind}" for kind in sorted(kinds))

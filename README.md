@@ -60,7 +60,8 @@ them from the Explorer ("More info", "Run anyway").
 
 | | Linux | macOS | Windows |
 | --- | --- | --- | --- |
-| Needs | glibc 2.28 (Ubuntu 20.04, Debian 10) | macOS 14, Apple silicon; not Intel | Windows 10 or 11, x64 |
+| Needs | glibc 2.28 (Ubuntu 20.04, Debian 10) | macOS 14, Apple silicon; not Intel | Windows 10, x64 |
+| Tested on | Ubuntu 24.04, Fedora 44 | macOS 26 | Windows Server 2025 |
 | For HTML and Office files | Pango from the system's packages | `brew install pango` | [MSYS2](https://www.msys2.org), and in it `pacman -S mingw-w64-ucrt-x86_64-pango` |
 | `--cpu_limit` | limits the program and all it starts | limits its threads, not an inference server | as on Linux |
 | Memory limit for each file in `marker` and the server | yes | no | yes |

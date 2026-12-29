@@ -98,8 +98,23 @@ wait $server || state=$?
 echo "== --cpu_limit"
 used() { # percent of one processor that a command took
   local TIMEFORMAT='%R %U %S'
-  { time run marker_single input/resnet.pdf --mode fast --output_dir limit "$@" 2> /dev/null; } 2>&1 | awk '{print int(100 * ($2 + $3) / $1), $1}'
+  set -- "./marker-rs/marker_single$exe" input/resnet.pdf --mode fast --output_dir limit "$@"
+  if [[ $exe ]]; then # Git Bash sees no times of other programs
+    "${clean[@]}" "$(command -v python)" times.py "$@"
+  else
+    { time "${clean[@]}" "$@" 2> /dev/null; } 2>&1
+  fi | awk '{print int(100 * ($2 + $3) / $1), $1}'
 }
+cat > times.py <<'E'
+import ctypes, subprocess, sys, time
+start = time.time()
+one = subprocess.Popen(sys.argv[1:], stderr=subprocess.DEVNULL)
+assert one.wait() == 0
+seconds = time.time() - start
+times = [ctypes.c_uint64() for _ in range(4)]
+assert ctypes.windll.kernel32.GetProcessTimes(ctypes.c_void_p(int(one._handle)), *map(ctypes.byref, times))
+print(seconds, times[3].value / 1e7, times[2].value / 1e7)
+E
 read -r all seconds < <(used)
 echo "without: $all% of a processor, $seconds s"
 read -r some seconds < <(used --cpu_limit 25)
