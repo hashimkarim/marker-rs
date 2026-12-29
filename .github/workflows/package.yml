@@ -1,0 +1,143 @@
+# The packages for all systems, each made on its own system and then used on a
+# fresh machine; their outputs are compared with those of the Linux package.
+name: package
+on:
+  workflow_call:
+  workflow_dispatch:
+  push:
+    branches: [main, windows-macos]
+    paths: ["tools/*.sh", "Cargo.lock", "parity/systems.*", ".github/workflows/package.yml"]
+concurrency:
+  group: package-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  files:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Public files to convert
+        run: |
+          mkdir files fonts && cd files
+          raw=https://raw.githubusercontent.com
+          curl -sSLf --retry 3 -o resnet.pdf https://arxiv.org/pdf/1512.03385v1
+          curl -sSLf --retry 3 -o scan.pdf $raw/ocrmypdf/OCRmyPDF/v16.10.0/tests/resources/linn.pdf
+          curl -sSLf --retry 3 -o image.tif $raw/tesseract-ocr/test/main/testing/phototest.tif
+          curl -sSLf --retry 3 -o tables.docx $raw/jgm/pandoc/3.5/test/docx/tables.docx
+          sha256sum *
+          curl -sSLf --retry 3 https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.tar.bz2 |
+            tar xj -C ../fonts --strip-components=2 --wildcards '*/ttf/*.ttf'
+      - uses: actions/upload-artifact@v5
+        with:
+          name: files
+          path: |
+            files
+            fonts
+
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: linux-x64, os: ubuntu-latest, archive: marker-rs-linux-x64.tar.gz, target: x86_64-unknown-linux-gnu.2.28 }
+          - { system: macos-arm64, os: macos-latest, archive: marker-rs-macos-arm64.tar.gz }
+          - { system: windows-x64, os: windows-latest, archive: marker-rs-windows-x64.zip }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: package-${{ matrix.system }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: package-${{ matrix.system }}-${{ hashFiles('Cargo.lock') }}-
+      - if: matrix.target
+        run: pip install --break-system-packages ziglang==0.17.1 cargo-zigbuild
+      - run: tools/package.sh marker-rs
+        env:
+          TARGET: ${{ matrix.target }}
+      - name: Archive
+        run: |
+          case ${{ matrix.archive }} in
+            *.zip) /c/Windows/System32/tar.exe -a -cf ${{ matrix.archive }} marker-rs ;;
+            *) tar czf ${{ matrix.archive }} marker-rs ;;
+          esac
+          ls -l ${{ matrix.archive }} marker-rs
+      - uses: actions/upload-artifact@v5
+        with:
+          name: package-${{ matrix.system }}
+          path: ${{ matrix.archive }}
+          compression-level: 0
+
+  use:
+    needs: [files, build]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # A bare system, without Python and Rust. The others have both, but
+          # the programs cannot find them.
+          - { system: linux-x64, os: ubuntu-latest, container: "ubuntu:24.04", archive: marker-rs-linux-x64.tar.gz }
+          - { system: macos-arm64, os: macos-latest, archive: marker-rs-macos-arm64.tar.gz }
+          - { system: windows-x64, os: windows-latest, archive: marker-rs-windows-x64.zip }
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          name: package-${{ matrix.system }}
+      - uses: actions/download-artifact@v5
+        with:
+          name: files
+          path: public
+      - name: Without Pango
+        run: tools/check_package.sh ${{ matrix.archive }} public/files none no-pango
+      - name: Install Pango
+        run: |
+          case ${{ matrix.system }} in
+            linux-x64) apt-get update -q && apt-get install -qy --no-install-recommends libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 curl ;;
+            macos-arm64) brew install -q pango ;;
+            windows-x64) /c/msys64/usr/bin/bash -lc 'pacman -Sy --noconfirm --needed mingw-w64-ucrt-x86_64-pango' ;;
+          esac
+      - name: Use
+        run: |
+          # The same fonts everywhere, so that pages break at the same places.
+          fonts=$PWD/public/fonts
+          [[ ${{ matrix.system }} != windows-x64 ]] || fonts=$(cygpath -m "$fonts")
+          printf '<?xml version="1.0"?>\n<!DOCTYPE fontconfig SYSTEM "fonts.dtd">\n<fontconfig><dir>%s</dir></fontconfig>\n' "$fonts" > fonts.conf
+          export FONTCONFIG_FILE="${fonts%/public/fonts}/fonts.conf"
+          tools/check_package.sh ${{ matrix.archive }} public/files out/${{ matrix.system }}
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: out-${{ matrix.system }}
+          path: out
+
+  compare:
+    needs: use
+    if: always() && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: out-*
+          merge-multiple: true
+          path: out
+      - run: |
+          set -o pipefail
+          state=0
+          for system in macos-arm64 windows-x64; do
+            { echo "## $system"; python3 parity/systems.py out/linux-x64 out/$system; } | tee -a "$GITHUB_STEP_SUMMARY" || state=1
+          done
+          exit $state
