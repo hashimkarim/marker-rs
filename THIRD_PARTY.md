@@ -108,6 +108,10 @@ also has the texts of the C libraries in the crates, such as libwebp's licence
 ## Not in the repository, loaded when the programs run
 
 - PDFium (BSD-3-Clause and others) and ONNX Runtime (MIT).
+- On Windows, Microsoft's Visual C++ runtime (`msvcp140.dll`, `msvcp140_1.dll`,
+  `vcruntime140.dll`, `vcruntime140_1.dll`), which ONNX Runtime needs. The
+  package has them from Visual Studio, whose licence allows passing them on with
+  a program ("Distributable Code").
 - Pango, HarfBuzz and Fontconfig of the system, only for HTML and office files.
   Pango is under the LGPL-2.0-or-later, which allows any program to load it.
 - The models: Indra's are under the licence at the end of

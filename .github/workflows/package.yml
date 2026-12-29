@@ -142,30 +142,40 @@ jobs:
           marker-rs/marker_single ../tools/sample.pdf --mode no_ocr --stdout
           "ended with $LASTEXITCODE"
           exit 0
-      - name: ONNX Runtime would keep reports if it were not told not to
+      - name: ONNX Runtime reports nothing
         if: "!matrix.container"
         run: |
           mkdir reports && cd reports
-          case ${{ matrix.system }} in
-            macos-arm64) tar xzf ../${{ matrix.archive }}; library=marker-rs/libonnxruntime.dylib clean=(env -i HOME="$PWD" PATH="$PATH") ;;
-            windows-x64) /c/Windows/System32/tar.exe -xf ../${{ matrix.archive }}; library=marker-rs/onnxruntime.dll
-              home=$(cygpath -w "$PWD")
-              clean=(env -u CI -u GITHUB_ACTIONS USERPROFILE="$home" LOCALAPPDATA="$home" APPDATA="$home") ;;
-          esac
-          # OrtGetApiBase()->GetApi(24)->CreateEnv, the fourth function
-          "${clean[@]}" python -c 'if 1:
-            import ctypes, os, sys
-            C = ctypes
-            library = C.CDLL(os.path.abspath(sys.argv[1]))
-            library.OrtGetApiBase.restype = C.POINTER(C.c_void_p)
-            api = C.CFUNCTYPE(C.POINTER(C.c_void_p), C.c_uint32)(library.OrtGetApiBase()[0])(24)
-            env = C.c_void_p()
-            assert not C.CFUNCTYPE(C.c_void_p, C.c_int, C.c_char_p, C.c_void_p)(api[3])(2, b"x", C.byref(env))
-          ' $library
-          if ../tools/reports.sh "$PWD"; then echo "The check for reports notices nothing."; exit 1; fi
-          if [[ ${{ matrix.system }} == windows-x64 ]]; then
-            MSYS2_ARG_CONV_EXCL='*' reg.exe delete 'HKCU\SOFTWARE\Microsoft\DeveloperTools\.onnxruntime' /f || true
+          # What the library does alone: OrtGetApiBase()->GetApi(24)->CreateEnv
+          cat > alone.py <<'E'
+          import ctypes as C, os, sys
+          library = C.CDLL(os.path.abspath(sys.argv[1]))
+          library.OrtGetApiBase.restype = C.POINTER(C.c_void_p)
+          api = C.CFUNCTYPE(C.POINTER(C.c_void_p), C.c_uint32)(library.OrtGetApiBase()[0])(24)
+          env = C.c_void_p()
+          assert not C.CFUNCTYPE(C.c_void_p, C.c_int, C.c_char_p, C.c_void_p)(api[3])(2, b"x", C.byref(env))
+          E
+          if [[ ${{ matrix.system }} == macos-arm64 ]]; then
+            tar xzf ../${{ matrix.archive }}
+            # CI is a place where it never reports.
+            env -i HOME="$PWD" PATH="$PATH" python3 alone.py marker-rs/libonnxruntime.dylib
+            if ../tools/reports.sh "$PWD"; then echo "The check for reports notices nothing."; exit 1; fi
+            exit
           fi
+          /c/Windows/System32/tar.exe -xf ../${{ matrix.archive }}
+          export MSYS2_ARG_CONV_EXCL='*'
+          events() { # how many a command causes
+            logman create trace ort -p '{3a26b1ff-7484-7484-7484-15261f42614d}' 0xffffffffffffffff 0xff -o "$1.etl" -ets >&2
+            local name=$1; shift
+            "$@" >&2
+            logman stop ort -ets >&2
+            tracerpt "$name.etl" -o "$name.xml" -of XML -y >&2
+            grep -c '3a26b1ff-7484-7484-7484-15261f42614d' "$name.xml" || true
+          }
+          alone=$(events alone python alone.py marker-rs/onnxruntime.dll)
+          ours=$(events ours marker-rs/marker_single.exe ../tools/sample.pdf --mode fast --stdout)
+          echo "events of the library alone: $alone, in marker_single: $ours"
+          ((alone > 0 && ours == 0))
       - name: Without Pango
         run: tools/check_package.sh ${{ matrix.archive }} public/files none no-pango
       - name: Install Pango
@@ -182,6 +192,7 @@ jobs:
           [[ ${{ matrix.system }} != windows-x64 ]] || fonts=$(cygpath -m "$fonts")
           printf '<?xml version="1.0"?>\n<!DOCTYPE fontconfig SYSTEM "fonts.dtd">\n<fontconfig><dir>%s</dir></fontconfig>\n' "$fonts" > fonts.conf
           export FONTCONFIG_FILE="${fonts%/public/fonts}/fonts.conf"
+          if [[ ${{ matrix.system }} == macos-arm64 ]]; then sysctl hw.memsize hw.physicalcpu hw.logicalcpu machdep.cpu.brand_string; vm_stat; fi
           tools/check_package.sh ${{ matrix.archive }} public/files out/${{ matrix.system }}
       - name: The limit of the workers on Windows
         if: matrix.system == 'windows-x64'

@@ -16,7 +16,7 @@ BADGES = [
     ("license", "license", "Apache-2.0", "#0969DA", "#58A6FF"),
     ("port", "port of", "Marker 2.2.1", "#C2410C", "#F0883E"),
     ("python", "python needed", "none", "#1A7F37", "#3FB950"),
-    ("platform", "tested on", "Linux x86-64", "#8250DF", "#A371F7"),
+    ("platform", "tested on", "Linux, macOS, Windows", "#8250DF", "#A371F7"),
 ]
 # document, seconds in Python, seconds here
 TIMES = [

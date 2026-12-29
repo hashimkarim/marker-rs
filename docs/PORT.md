@@ -142,7 +142,15 @@ On Linux the program may then only run on that share of the processors
 (rounded down, at least one, and on different cores first) and has a lower
 priority, so it cannot use more, whatever its libraries do. Two programs with a
 limit share the same processors, so together they also stay within the larger
-one. It does not limit graphics cards. Other systems refuse the option.
+one. It does not limit graphics cards.
+
+Windows does the same with `SetProcessAffinityMask` and a lower priority class,
+which children inherit; with more than 64 processors it refuses the option.
+macOS has nothing like it. There the program and its workers together work with
+only that many threads, so an own thread that waits for another program is not
+counted, and `marker` and the servers convert at most as many files at a time.
+All of them, and an inference server, have a lower priority, but the inference
+server is not limited.
 
 Without it, pages are read on all cores but not on the second thread of each, so
 a processor with hyper-threading rarely shows more than half its load in `fast`.
@@ -398,13 +406,14 @@ Marker never reaches these, so they are not ported:
   with `--workers 1`. Python's pool waits forever.
 - **Conversions in processes of their own.** `marker_server` and `marker_gui`
   convert in worker processes, which stay for the next request, so models are
-  loaded once. What ends a worker fails its request only. On Linux each worker
-  has a limit on its memory (`RLIMIT_DATA`): a request to the server gets half of what is
+  loaded once. What ends a worker fails its request only. On Linux and Windows
+  each worker has a limit on its memory (`RLIMIT_DATA`; on Windows a job object
+  with a limit on what the process has committed): a request to the server gets half of what is
   free then, the files of `marker` equal parts, and at least 1 GB. A
   document that does not fit is tried once more alone, with all that is free. So
   a file cannot end the server through memory, as long as other programs do not
-  take what was free. The limit does not count swap. On macOS and Windows there
-  is no such limit; there only the separate process protects the server.
+  take what was free. The limit does not count swap. macOS has no such limit;
+  there only the separate process protects the server.
   `marker_single` has no second process: a file can still take all the memory,
   and the system then ends the program, as it does Python's.
 - **Files that ask for too much memory at once** fail with "not enough memory":
@@ -412,8 +421,8 @@ Marker never reaches these, so they are not ported:
   fonts, gradients, tables), the port checks its size against the memory and swap
   that is left, in a container also of its limit. What Python can convert in the
   same memory is not refused (`parity/memory.py`). Python takes the memory until
-  the system ends it. On macOS half of the memory is taken for free, on Windows
-  4 GB.
+  the system ends it. On macOS memory counts as free if it is unused or
+  holds copies of files, and the room on the disk counts as swap.
 - **Office files and books** may unpack to 500 MB and have 10,000 entries, as in
   Marker, but the port counts the bytes that really come out, not those that the
   archive declares.
@@ -444,6 +453,10 @@ Marker never reaches these, so they are not ported:
   and gives no output for the whole file. The port gives an empty page.
 - **System libraries for HTML and office files.** Like WeasyPrint, the port
   loads Pango, fontconfig and HarfBuzz from the system when it first needs them.
+  On macOS it looks in the folders of Homebrew and MacPorts, on Windows in
+  `WEASYPRINT_DLL_DIRECTORIES`, in `PATH`, and in the folders of MSYS2 and of the
+  GTK runtime. Without them these files fail with a message that says how to
+  install Pango; PDFs and images do not need it.
 - **One web page at a time.** Pango's font caches are not safe with several
   threads, so a process converts one HTML or office file to PDF at a time.
 - **No warnings from WeasyPrint.** It logs CSS rules and addresses that it

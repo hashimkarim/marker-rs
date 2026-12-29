@@ -147,8 +147,10 @@ impl Lib {
 
     fn load_from(path: &Path, copy: Option<Copy>) -> Result<Self> {
         let _loader = loader();
-        let library = unsafe { libloading::Library::new(path) }
-            .map_err(|e| Error::new(format!("cannot load PDFium from {}: {e}", path.display())))?;
+        let library = unsafe { libloading::Library::new(path) }.map_err(|e| {
+            let reason = std::error::Error::source(&e).map(|r| format!(": {r}")).unwrap_or_default();
+            Error::new(format!("cannot load PDFium from {}: {e}{reason}", path.display()))
+        })?;
         let fns = unsafe { Fns::load(library) }.map_err(|e| Error::new(format!("incompatible PDFium library: {e}")))?;
         let config = sys::LibraryConfig {
             version: 2,

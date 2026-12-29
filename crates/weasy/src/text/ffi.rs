@@ -123,18 +123,20 @@ fn open(name: &str, version: &str, folder: &mut Option<PathBuf>) -> Result<Libra
             Err(error) => failed = failed.or(Some(error)),
         }
     }
-    let error = failed.map(|e| e.to_string()).unwrap_or_default();
-    Err(if cfg!(target_os = "linux") {
-        error
-    } else {
-        format!("HTML and Office files need Pango, which was not found ({INSTALL}): {error}")
-    })
+    let error = failed.map(|e| match std::error::Error::source(&e) {
+        Some(reason) => format!("{e}: {reason}"),
+        None => e.to_string(),
+    });
+    let error = error.unwrap_or_default();
+    Err(format!("HTML and Office files need Pango, which was not found ({INSTALL}): {error}"))
 }
 
 const INSTALL: &str = if cfg!(windows) {
     "install MSYS2 and run `pacman -S mingw-w64-ucrt-x86_64-pango` in it"
-} else {
+} else if cfg!(target_os = "macos") {
     "run `brew install pango`"
+} else {
+    "install Pango and HarfBuzz with the package manager of the system"
 };
 
 #[cfg(not(any(windows, target_os = "macos")))]

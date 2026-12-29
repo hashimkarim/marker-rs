@@ -9,7 +9,7 @@
   <a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/license-dark.svg"><img alt="license: Apache-2.0" src="assets/readme/license-light.svg"></picture></a>
   <a href="https://github.com/datalab-to/marker"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/port-dark.svg"><img alt="port of: Marker 2.2.1" src="assets/readme/port-light.svg"></picture></a>
   <picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/python-dark.svg"><img alt="python needed: none" src="assets/readme/python-light.svg"></picture>
-  <picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/platform-dark.svg"><img alt="tested on: Linux x86-64" src="assets/readme/platform-light.svg"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/platform-dark.svg"><img alt="tested on: Linux, macOS, Windows" src="assets/readme/platform-light.svg"></picture>
 </p>
 
 marker-rs turns PDFs, scans, Office files, web pages and EPUB books into
@@ -26,20 +26,25 @@ less time.
 
 ## Start
 
-Download `marker-rs-linux-x64.tar.gz` from the
-[releases](https://github.com/hashimkarim/marker-rs/releases), unpack it and
-convert a file:
+Download the file for your system from the
+[releases](https://github.com/hashimkarim/marker-rs/releases), and unpack it in a
+terminal:
+
+| System | Commands |
+| --- | --- |
+| Linux x86-64 | `tar xzf marker-rs-linux-x64.tar.gz` |
+| macOS on Apple silicon | `tar xzf marker-rs-macos-arm64.tar.gz`<br>`xattr -dr com.apple.quarantine marker-rs` |
+| Windows x64 | `tar -xf marker-rs-windows-x64.zip` |
+
+Then convert a file (on Windows, `marker-rs\marker_single`):
 
 ```sh
-tar xzf marker-rs-linux-x64.tar.gz
 marker-rs/marker_single paper.pdf --mode fast --output_dir out
 ```
 
-It runs on Linux x86-64 with glibc 2.28 or newer (Ubuntu 20.04, Debian 10) and
-needs nothing else for PDFs and images. HTML and Office files need Pango from
-the system. The first run downloads 110 MB of models to `~/.cache`.
-
-To build it yourself, with a current Rust: `tools/package.sh <folder>`.
+PDFs and images need nothing else. The first run downloads 110 MB of models to
+`.cache` in your home folder. To build it yourself, with a current Rust (and Git
+Bash on Windows): `tools/package.sh <folder>`.
 
 | Program | For |
 | --- | --- |

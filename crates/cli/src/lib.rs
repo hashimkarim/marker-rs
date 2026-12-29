@@ -55,6 +55,13 @@ pub fn run(command: fn() -> Command, action: fn(Option<String>, Values) -> Resul
     // ONNX Runtime reports the machine to Microsoft as it loads, before its
     // interface can turn that off. No other thread runs yet.
     unsafe { std::env::set_var("ORT_DISABLE_TELEMETRY", "1") };
+    // The library for Windows does not know that. It would describe the machine
+    // in an event for the system, which can send it on. With this, meant for
+    // ONNX Runtime's own tests, it does not even register as a source of events.
+    #[cfg(windows)]
+    unsafe {
+        std::env::set_var("ORT_RUNNING_UNIT_TESTS", "1")
+    };
     if let Some(kind) = worker::kind() {
         return match if kind == "batch" { batch::work() } else { server::work() } {
             Ok(()) => ExitCode::SUCCESS,
