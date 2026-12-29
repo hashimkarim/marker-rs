@@ -324,6 +324,7 @@ or a cover (many words), or handwriting.
 | pdf.js's test files | done | `parity/stage.sh no_ocr pdfjs`: 1128/1131 PDFs equal, 25 of them fail in both with the same message; the other three are in `parity/pdfjs-no_ocr.known`. Three more are left out: two tiling patterns that keep PDFium busy for more than 12 minutes in Python and for more than 100 s here, and `jpx_numcomps`, on which PDFium ends both programs |
 | `repr(float)` and pydantic's floats | done | `parity/calls.sh floats`: 199952/199952 equal |
 | `marker_server` and `marker_gui`: the HTTP interface and the web viewer | done | `parity/server.sh`: 80/80 answers equal |
+| Packages for Windows x64 and macOS arm64 | done | `package.yml`: `tools/check_package.sh` passes on both; `parity/systems.py` against Linux: 39/50 files equal, the other 11 are in `parity/systems.known`, see "Windows and macOS" |
 
 ### Options without effect
 
@@ -546,8 +547,76 @@ in a table, and one `colspan`.
 
 `np.lexsort` and Python's `sort` are stable, and the port follows them.
 
+## Windows and macOS
+
+The comparisons with Python above ran on Linux. The packages for Windows and
+macOS are compared with the one for Linux instead, by `package.yml`: it builds
+each on its own system, uses it on another machine without Rust, Python or
+setup (`tools/check_package.sh`), and compares the outputs
+(`parity/systems.py`).
+
+The files are arXiv 1512.03385, a paper by pdf.js, a scan, a TIFF image and a
+DOCX file, 29 pages, in `no_ocr` and `fast`, as Markdown and JSON:
+
+| Package | Files the same as on Linux, byte by byte | Pages that differ |
+| --- | --- | --- |
+| macOS arm64 | 39 of 50 | 3 of 29 |
+| Windows x64 | 39 of 50 | the same 3 |
+
+All differences are in arXiv 1512.03385, on the pages 0, 4 and 7. These name
+Helvetica and Times-Roman and do not contain them. PDFium then takes Arial and
+Times New Roman, which Windows and macOS have; on Linux it has its own
+replacement unless fonts of these names are installed. Python uses the same
+PDFium, so it depends on the fonts of the system too. The job `fonts` gives the
+Linux package fonts of these names: it then differs from itself on the same
+three pages.
+
+- In `no_ocr`, boxes move by up to 0.9 points, two of the counts in the metadata
+  change by 1 and 2, and four pictures are drawn with other letters. The Markdown
+  is the same.
+- In `fast`, which looks at the picture of a page, the text in the figures is
+  read differently, so blocks there become other kinds of blocks (hence numbers
+  that differ by up to 382), and some cells of the table on page 4 change
+  ("7.6 ×103" on Linux, "7.6 >100" elsewhere; both are wrong). One heading gets
+  another number, which page 8 repeats.
+- Rounding in ONNX Runtime, which has other code for arm64, changed nothing in
+  the other 26 pages.
+
+`parity/systems.known` lists this by file and page. Anything else fails.
+
+How long `fast` takes for these files and what `--cpu_limit 25` does with arXiv
+1512.03385, on the machines of GitHub Actions, one run each:
+
+| System | Files | Processor without a limit | With `--cpu_limit 25` |
+| --- | --- | --- | --- |
+| Linux, 4 processors | 5.3 s | 227%, 3.0 s | 99%, 5.1 s |
+| macOS, 3 processors | 15.1 s | 214%, 7.9 s | 93%, 14.4 s |
+| Windows, 4 processors | 16.1 s | 228%, 9.4 s | 92%, 19.0 s |
+
+What else is different:
+
+- **Models run on the processor**, also on macOS. ONNX Runtime can choose CoreML
+  there: it took 54 to 85 s instead of 9 s for arXiv 1512.03385.
+- **PDFium is copied** to the folder for temporary files, once for each thread
+  that reads pages. Linux keeps the copies in memory. They go at the end of the
+  program; those of a program that was ended by force go when the next one
+  starts.
+- **ONNX Runtime's reports** go through ETW on Windows, which
+  `ORT_DISABLE_TELEMETRY` does not turn off. `ORT_RUNNING_UNIT_TESTS` does:
+  `package.yml` records 3 events for the library alone and none for
+  `marker_single`.
+- **No signatures.** The programs for macOS have the ad-hoc signature that arm64
+  needs, and are not notarised. The mark of a browser's download goes from the
+  archive to the programs with `tar` too, and `spctl` rejects them; `curl` sets
+  no mark. On the test machines marked programs ran from a terminal on both
+  systems, so what Finder and the Explorer say was not seen.
+- **No Intel Macs**: ONNX Runtime 1.32.0 has no build for them.
+
 ## CI
 
-`.github/workflows` checks the format, clippy and tests on each push, and makes
-a release for each tag. The comparisons with Python need its environment, models
-and corpora, so they are run by hand.
+`ci.yml` checks the format, clippy and all tests on Linux, Windows and macOS.
+`package.yml` builds, uses and compares the packages when the scripts, the
+versions of the crates or the known differences change. `release.yml` does the
+same for a tag and then publishes the three packages with their SHA-256. The
+comparisons with Python need its environment, models and corpora, so they are
+run by hand.
