@@ -192,14 +192,13 @@ macro_rules! libraries {
             ///
             /// The libraries must have functions with these arguments.
             unsafe fn load() -> Result<Api, String> {
-                let text = |e: libloading::Error| e.to_string();
                 let mut folder = None;
                 $(
                     // They are never closed.
                     let library = std::mem::ManuallyDrop::new(open($library, $version, &mut folder)?);
                     $(
                         let $name = *unsafe { library.get(concat!(stringify!($name), "\0").as_bytes()) }
-                            .map_err(text)?;
+                            .map_err(|e| format!("{e}: {} in {}", stringify!($name), $library))?;
                     )*
                 )*
                 Ok(Api { $($($name,)*)* })
@@ -212,6 +211,8 @@ libraries! {
     "gobject-2.0" "0" {
         fn g_object_unref(object: *mut c_void);
         fn g_object_ref(object: *mut c_void) -> *mut c_void;
+    }
+    "glib-2.0" "0" {
         fn g_free(memory: *mut c_void);
     }
     "pango-1.0" "0" {

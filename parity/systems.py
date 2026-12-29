@@ -10,6 +10,7 @@ import base64
 import difflib
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -28,6 +29,9 @@ def known(system):
 
 
 def walk(a, b, place, found):
+    # The name of the PDF that is made of an Office file is random in each run.
+    if place == ".debug_data_path" and all(str(v).startswith("debug_data/.tmp") for v in (a, b)):
+        return
     if isinstance(a, dict) and isinstance(b, dict):
         if list(a) != list(b):
             found.append(("structure", place, f"{list(a)} / {list(b)}", 0))
@@ -53,7 +57,9 @@ def compare(a, b):
     found = []
     if a.suffix == ".json":
         walk(json.loads(a.read_bytes()), json.loads(b.read_bytes()), "", found)
-        if not found and a.read_bytes() != b.read_bytes():
+        # Without that name.
+        a, b = (re.sub(rb"debug_data/\.tmp\w+", b"", p.read_bytes()) for p in (a, b))
+        if not found and a != b:
             found.append(("bytes", "", "the same JSON in other bytes", 0))
     elif a.read_bytes() != b.read_bytes():
         if a.suffix == ".md":
@@ -89,6 +95,6 @@ for name in sorted(files | others):
     counts = ", ".join(f"{sum(f[0] == kind for f in found)} {kind}" for kind in sorted(kinds))
     print(f"| {name} | {counts}{' (known)' if is_known else ''} | {largest:.3g} |")
     details += [f"{name}: {kind} {place}: {what}" for kind, place, what, _ in found[:12]]
-print(f"\n{equal} of {len(files | others)} files are the same, byte for byte; {len(bad)} differ in a way that is not known.")
+print(f"\n{equal} of {len(files | others)} files are the same, byte for byte but for random names; {len(bad)} differ in a way that is not known.")
 print("\n".join(details), file=sys.stderr)
 sys.exit(bool(bad) or not files)

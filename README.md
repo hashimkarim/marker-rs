@@ -26,25 +26,47 @@ less time.
 
 ## Start
 
-Download the file for your system from the
-[releases](https://github.com/hashimkarim/marker-rs/releases), and unpack it in a
-terminal:
+Run this in a terminal, in the folder where the programs should be:
 
-| System | Commands |
-| --- | --- |
-| Linux x86-64 | `tar xzf marker-rs-linux-x64.tar.gz` |
-| macOS on Apple silicon | `tar xzf marker-rs-macos-arm64.tar.gz`<br>`xattr -dr com.apple.quarantine marker-rs` |
-| Windows x64 | `tar -xf marker-rs-windows-x64.zip` |
-
-Then convert a file (on Windows, `marker-rs\marker_single`):
+**Linux** (x86-64)
 
 ```sh
+curl -L https://github.com/hashimkarim/marker-rs/releases/latest/download/marker-rs-linux-x64.tar.gz | tar xz
 marker-rs/marker_single paper.pdf --mode fast --output_dir out
 ```
 
+**macOS** (Apple silicon)
+
+```sh
+curl -L https://github.com/hashimkarim/marker-rs/releases/latest/download/marker-rs-macos-arm64.tar.gz | tar xz
+marker-rs/marker_single paper.pdf --mode fast --output_dir out
+```
+
+**Windows** (x64)
+
+```sh
+curl.exe -LO https://github.com/hashimkarim/marker-rs/releases/latest/download/marker-rs-windows-x64.zip
+tar -xf marker-rs-windows-x64.zip
+marker-rs\marker_single paper.pdf --mode fast --output_dir out
+```
+
 PDFs and images need nothing else. The first run downloads 110 MB of models to
-`.cache` in your home folder. To build it yourself, with a current Rust (and Git
-Bash on Windows): `tools/package.sh <folder>`.
+`.cache` in your home folder.
+
+The programs are not signed by Apple or Microsoft. If you download with a browser
+instead, macOS may refuse to start them until you run
+`xattr -dr com.apple.quarantine marker-rs`, and Windows may ask when you start
+them from the Explorer ("More info", "Run anyway").
+
+| | Linux | macOS | Windows |
+| --- | --- | --- | --- |
+| Needs | glibc 2.28 (Ubuntu 20.04, Debian 10) | macOS 14, Apple silicon; not Intel | Windows 10 or 11, x64 |
+| For HTML and Office files | Pango from the system's packages | `brew install pango` | [MSYS2](https://www.msys2.org), and in it `pacman -S mingw-w64-ucrt-x86_64-pango` |
+| `--cpu_limit` | limits the program and all it starts | limits its threads, not an inference server | as on Linux |
+| Memory limit for each file in `marker` and the server | yes | no | yes |
+
+To build it yourself, with a current Rust (on Windows in Git Bash):
+`tools/package.sh <folder>`.
 
 | Program | For |
 | --- | --- |
@@ -75,7 +97,8 @@ marker papers/ --mode fast --cpu_limit 25
 
 The program, and everything it starts, then stays on a quarter of the processor
 and lets other programs go first. The output is the same; it takes longer. The
-limit is for the processor only, not for a graphics card.
+limit is for the processor only, not for a graphics card. On macOS, which cannot
+limit a program, it works with fewer threads instead.
 
 ## Keep the figures
 

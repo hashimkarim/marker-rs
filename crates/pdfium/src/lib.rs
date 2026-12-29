@@ -7,7 +7,7 @@
 use std::cell::Cell;
 use std::ffi::{CString, c_int, c_ulong, c_void};
 use std::fmt;
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 use std::fs::File;
 use std::mem::ManuallyDrop;
 use std::path::{Path, PathBuf};
@@ -16,7 +16,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 mod copies;
 mod marks;
 mod sys;
@@ -64,9 +64,9 @@ struct LibInner {
 
 /// A copy in memory. The loader knows libraries by path, so its number may not
 /// be used again before the library is unloaded.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 type Copy = File;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use copies::Copy;
 
 impl Drop for LibInner {
@@ -209,13 +209,13 @@ impl Lib {
                 }
             }
         }
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         {
             let copy = Copy::of(path).map_err(failed)?;
             let path = copy.path().to_owned();
             Self::load_from(&path, Some(copy))
         }
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "macos")))]
         {
             // A folder that only this user can use; it is deleted at the end.
             let folder = tempfile::tempdir().map_err(failed)?;

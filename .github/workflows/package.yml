@@ -25,6 +25,7 @@ jobs:
           mkdir files fonts && cd files
           raw=https://raw.githubusercontent.com
           curl -sSLf --retry 3 -o resnet.pdf https://arxiv.org/pdf/1512.03385v1
+          curl -sSLf --retry 3 -o tracemonkey.pdf $raw/mozilla/pdf.js/v4.0.379/web/compressed.tracemonkey-pldi-09.pdf
           curl -sSLf --retry 3 -o scan.pdf $raw/ocrmypdf/OCRmyPDF/v16.10.0/tests/resources/linn.pdf
           curl -sSLf --retry 3 -o image.tif $raw/tesseract-ocr/test/main/testing/phototest.tif
           curl -sSLf --retry 3 -o tables.docx $raw/jgm/pandoc/3.5/test/docx/tables.docx
@@ -216,6 +217,31 @@ jobs:
         with:
           name: out-${{ matrix.system }}
           path: out
+
+  # What the fonts of a system change: PDFium takes them for those that a PDF
+  # names but does not have.
+  fonts:
+    needs: [files, build]
+    runs-on: ubuntu-latest
+    container: "ubuntu:24.04"
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          name: package-linux-x64
+      - uses: actions/download-artifact@v5
+        with:
+          name: files
+          path: public
+      - run: |
+          tar xzf marker-rs-linux-x64.tar.gz
+          use() { marker-rs/marker public/files --mode no_ocr --output_dir "$1/markdown"; marker-rs/marker public/files --mode no_ocr --output_format json --output_dir "$1/json"; }
+          rm public/files/*.docx
+          use none
+          apt-get update -q && apt-get install -qy --no-install-recommends fonts-liberation python3
+          use liberation
+          python3 parity/systems.py none liberation fonts || true
 
   compare:
     needs: use
