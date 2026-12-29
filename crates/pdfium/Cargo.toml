@@ -10,3 +10,4 @@ publish.workspace = true
 cores.workspace = true
 libc.workspace = true
 libloading = "0.9"
+tempfile.workspace = true

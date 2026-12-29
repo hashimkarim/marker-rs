@@ -7,6 +7,7 @@
 use std::cell::Cell;
 use std::ffi::{CString, c_int, c_ulong, c_void};
 use std::fmt;
+use std::fs::File;
 use std::mem::ManuallyDrop;
 use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
@@ -54,6 +55,9 @@ pub const PAGEOBJ_FORM: i32 = 5;
 struct LibInner {
     /// Only taken when this is dropped.
     fns: ManuallyDrop<Fns>,
+    /// The copy in memory that the library was loaded from. The loader knows
+    /// libraries by path, so its number may not be used again before.
+    _copy: Option<File>,
 }
 
 impl Drop for LibInner {
@@ -122,6 +126,10 @@ pub fn library_path() -> PathBuf {
 
 impl Lib {
     pub fn load(path: &Path) -> Result<Self> {
+        Self::load_from(path, None)
+    }
+
+    fn load_from(path: &Path, copy: Option<File>) -> Result<Self> {
         let _loader = loader();
         let library = unsafe { libloading::Library::new(path) }
             .map_err(|e| Error::new(format!("cannot load PDFium from {}: {e}", path.display())))?;
@@ -141,7 +149,7 @@ impl Lib {
             // PDFium registered just now.
             libc::atexit(keep_instances);
         }
-        Ok(Self(Rc::new(LibInner { fns: ManuallyDrop::new(fns) })))
+        Ok(Self(Rc::new(LibInner { fns: ManuallyDrop::new(fns), _copy: copy })))
     }
 
     /// The instance shared by this thread. The first thread to ask gets the
@@ -163,19 +171,31 @@ impl Lib {
 
     /// Load an instance with its own global state, by loading a copy of the
     /// file: the dynamic loader shares instances only for the same inode.
+    ///
+    /// The copy is in memory if the system can do that: others could put a
+    /// library of theirs in the folder for temporary files, and programs may be
+    /// forbidden there.
     fn load_copy(path: &Path) -> Result<Self> {
-        use std::sync::atomic::AtomicU32;
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        let copy = std::env::temp_dir().join(format!(
-            "pdfium-{}-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed),
-            library_name()
-        ));
-        std::fs::copy(path, &copy).map_err(|e| Error::new(format!("cannot copy PDFium: {e}")))?;
-        let lib = Self::load(&copy);
-        let _ = std::fs::remove_file(&copy);
-        lib
+        let failed = |e| Error::new(format!("cannot copy PDFium: {e}"));
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::fd::{AsRawFd, FromRawFd};
+            // SAFETY: the name is a string, and the new descriptor is ours.
+            let fd = unsafe { libc::memfd_create(c"pdfium".as_ptr(), libc::MFD_CLOEXEC) };
+            if fd >= 0 {
+                let mut copy = unsafe { File::from_raw_fd(fd) };
+                std::io::copy(&mut File::open(path).map_err(failed)?, &mut copy).map_err(failed)?;
+                let name = format!("/proc/self/fd/{}", copy.as_raw_fd());
+                if let Ok(lib) = Self::load_from(Path::new(&name), Some(copy)) {
+                    return Ok(lib);
+                }
+            }
+        }
+        // A folder that only this user can use; it is deleted at the end.
+        let folder = tempfile::tempdir().map_err(failed)?;
+        let copy = folder.path().join(library_name());
+        std::fs::copy(path, &copy).map_err(failed)?;
+        Self::load(&copy)
     }
 
     pub fn open(&self, path: &Path, password: Option<&str>) -> Result<Document> {
