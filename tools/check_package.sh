@@ -63,7 +63,7 @@ for mode in no_ocr fast; do
 done
 
 echo "== the server"
-run marker_server --port 8765 > server.txt 2>&1 &
+"${clean[@]}" "./marker-rs/marker_server$exe" --port 8765 > server.txt 2>&1 &
 server=$!
 for _ in $(seq 100); do curl -sf http://127.0.0.1:8765/info > /dev/null && break; sleep 0.2; done
 curl -sf http://127.0.0.1:8765/info || { cat server.txt; fail "the server does not answer"; }
@@ -72,7 +72,8 @@ for mode in no_ocr fast; do
   grep -q 'A page to try' answer.json || { cat server.txt; fail "the server did not convert"; }
 done
 [[ -z $(ls uploads) ]] || fail "uploads are left"
-kill $server
+# Like Ctrl-C.
+kill -INT $server
 wait $server || true
 
 echo "== --cpu_limit"

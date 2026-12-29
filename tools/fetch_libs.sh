@@ -32,7 +32,8 @@ mkdir -p licenses/pdfium && tar xzf archive -C licenses/pdfium --strip-component
 get archive "https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/$ort" "$ort_sum"
 name=${ort%.*}
 files=("$name/LICENSE" "$name/ThirdPartyNotices.txt" "$name/lib/$ort_file")
-if [[ $ort == *.zip ]]; then unzip -q archive "${files[@]}"; else tar xzf archive "${files[@]}"; fi
+# Only the tar of Windows reads zip archives.
+if [[ $ort == *.zip ]]; then /c/Windows/System32/tar.exe -xf archive "${files[@]}"; else tar xzf archive "${files[@]}"; fi
 mkdir -p licenses/onnxruntime
 mv "$name/lib/$ort_file" "$ort_name"
 mv "$name"/{LICENSE,ThirdPartyNotices.txt} licenses/onnxruntime

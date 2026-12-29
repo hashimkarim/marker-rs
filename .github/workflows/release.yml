@@ -3,21 +3,26 @@ on:
   push:
     tags: ["v*"]
 permissions:
-  contents: write
+  contents: read
 jobs:
-  linux:
+  package:
+    uses: ./.github/workflows/package.yml
+  # Only what was used on all systems, with outputs that agree, is published.
+  publish:
+    needs: package
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 10
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
-      - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - run: pip install --break-system-packages ziglang==0.17.1 cargo-zigbuild
-      - run: tools/package.sh marker-rs
-        env:
-          TARGET: x86_64-unknown-linux-gnu.2.28
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: package-*
+          merge-multiple: true
       - run: |
-          tar czf marker-rs-linux-x64.tar.gz marker-rs
-          sha256sum marker-rs-linux-x64.tar.gz > SHA256SUMS
-      - run: gh release create "$GITHUB_REF_NAME" marker-rs-linux-x64.tar.gz SHA256SUMS --title "marker-rs $GITHUB_REF_NAME" --generate-notes
+          files=(marker-rs-linux-x64.tar.gz marker-rs-macos-arm64.tar.gz marker-rs-windows-x64.zip)
+          sha256sum "${files[@]}" > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" "${files[@]}" SHA256SUMS --title "marker-rs $GITHUB_REF_NAME" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

@@ -51,7 +51,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - uses: actions/cache@v5
+      - uses: actions/cache/restore@v5
         with:
           path: |
             ~/.cargo/registry
@@ -63,6 +63,13 @@ jobs:
       - run: tools/package.sh marker-rs
         env:
           TARGET: ${{ matrix.target }}
+      - uses: actions/cache/save@v5
+        if: "!cancelled()"
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: package-${{ matrix.system }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
       - name: Archive
         run: |
           case ${{ matrix.archive }} in
@@ -78,6 +85,8 @@ jobs:
 
   use:
     needs: [files, build]
+    # The others are used also where one could not be built.
+    if: "!cancelled()"
     strategy:
       fail-fast: false
       matrix:
@@ -99,6 +108,64 @@ jobs:
         with:
           name: files
           path: public
+      - name: What a download meets on macOS
+        if: matrix.system == 'macos-arm64'
+        run: |
+          mkdir download && cp ${{ matrix.archive }} download && cd download
+          spctl --status || true
+          xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;$(uuidgen)" ${{ matrix.archive }}
+          tar xzf ${{ matrix.archive }}
+          codesign -v marker-rs/marker* marker-rs/*.dylib
+          codesign -dv marker-rs/marker_single 2>&1 | grep -i signature
+          echo "marks after tar:"; xattr -r marker-rs
+          perl -e 'alarm 60; exec @ARGV' marker-rs/marker_single ../tools/sample.pdf --mode no_ocr --stdout
+          echo "with marks, as Finder unpacks:"
+          mark=$(xattr -p com.apple.quarantine ${{ matrix.archive }})
+          xattr -w com.apple.quarantine "$mark" marker-rs/marker* marker-rs/*.dylib
+          spctl -a -vv -t execute marker-rs/marker_single || true
+          perl -e 'alarm 60; exec @ARGV' marker-rs/marker_single ../tools/sample.pdf --mode no_ocr --stdout || echo "ended with $?"
+          xattr -dr com.apple.quarantine marker-rs
+          perl -e 'alarm 60; exec @ARGV' marker-rs/marker_single ../tools/sample.pdf --mode no_ocr --stdout
+      - name: What a download meets on Windows
+        if: matrix.system == 'windows-x64'
+        shell: pwsh
+        run: |
+          mkdir download | Out-Null; cd download
+          Copy-Item ../${{ matrix.archive }} .
+          Set-Content -Path ${{ matrix.archive }} -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3"
+          tar -xf ${{ matrix.archive }}
+          "marks after tar:"; Get-Item marker-rs/*.exe -Stream Zone.Identifier -ErrorAction SilentlyContinue | Format-Table FileName
+          marker-rs/marker_single ../tools/sample.pdf --mode no_ocr --stdout
+          if ($LASTEXITCODE) { exit 1 }
+          Get-ChildItem marker-rs -File | ForEach-Object { Set-Content -Path $_ -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3" }
+          "with marks, as Explorer unpacks:"
+          marker-rs/marker_single ../tools/sample.pdf --mode no_ocr --stdout
+          "ended with $LASTEXITCODE"
+          exit 0
+      - name: ONNX Runtime would keep reports if it were not told not to
+        if: "!matrix.container"
+        run: |
+          mkdir reports && cd reports
+          case ${{ matrix.system }} in
+            macos-arm64) tar xzf ../${{ matrix.archive }}; library=marker-rs/libonnxruntime.dylib clean=(env -i HOME="$PWD" PATH="$PATH") ;;
+            windows-x64) /c/Windows/System32/tar.exe -xf ../${{ matrix.archive }}; library=marker-rs/onnxruntime.dll
+              home=$(cygpath -w "$PWD")
+              clean=(env -u CI -u GITHUB_ACTIONS USERPROFILE="$home" LOCALAPPDATA="$home" APPDATA="$home") ;;
+          esac
+          # OrtGetApiBase()->GetApi(24)->CreateEnv, the fourth function
+          "${clean[@]}" python -c 'if 1:
+            import ctypes, os, sys
+            C = ctypes
+            library = C.CDLL(os.path.abspath(sys.argv[1]))
+            library.OrtGetApiBase.restype = C.POINTER(C.c_void_p)
+            api = C.CFUNCTYPE(C.POINTER(C.c_void_p), C.c_uint32)(library.OrtGetApiBase()[0])(24)
+            env = C.c_void_p()
+            assert not C.CFUNCTYPE(C.c_void_p, C.c_int, C.c_char_p, C.c_void_p)(api[3])(2, b"x", C.byref(env))
+          ' $library
+          if ../tools/reports.sh "$PWD"; then echo "The check for reports notices nothing."; exit 1; fi
+          if [[ ${{ matrix.system }} == windows-x64 ]]; then
+            MSYS2_ARG_CONV_EXCL='*' reg.exe delete 'HKCU\SOFTWARE\Microsoft\DeveloperTools\.onnxruntime' /f || true
+          fi
       - name: Without Pango
         run: tools/check_package.sh ${{ matrix.archive }} public/files none no-pango
       - name: Install Pango
@@ -116,6 +183,23 @@ jobs:
           printf '<?xml version="1.0"?>\n<!DOCTYPE fontconfig SYSTEM "fonts.dtd">\n<fontconfig><dir>%s</dir></fontconfig>\n' "$fonts" > fonts.conf
           export FONTCONFIG_FILE="${fonts%/public/fonts}/fonts.conf"
           tools/check_package.sh ${{ matrix.archive }} public/files out/${{ matrix.system }}
+      - name: The limit of the workers on Windows
+        if: matrix.system == 'windows-x64'
+        shell: pwsh
+        run: |
+          mkdir many | Out-Null
+          1..3 | ForEach-Object { Copy-Item public/files/resnet.pdf many/$_.pdf }
+          $main = Start-Process download/marker-rs/marker.exe "many --mode fast --cpu_limit 50 --output_dir many-out" -PassThru -NoNewWindow
+          $most = 0
+          while (-not $main.HasExited) {
+            $all = @(Get-Process marker -ErrorAction SilentlyContinue)
+            if ($all.Count -gt $most) { $most = $all.Count; $all | Format-Table Id, ProcessorAffinity, PriorityClass }
+            foreach ($one in $all) {
+              if ($one.PriorityClass -and ($one.ProcessorAffinity -ne $all[0].ProcessorAffinity)) { "a process has other processors"; exit 1 }
+            }
+            Start-Sleep -Milliseconds 300
+          }
+          if ($most -lt 2) { "no workers were seen"; exit 1 }
       - uses: actions/upload-artifact@v5
         if: always()
         with:
@@ -124,7 +208,7 @@ jobs:
 
   compare:
     needs: use
-    if: always() && needs.build.result == 'success'
+    if: "!cancelled()"
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
