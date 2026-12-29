@@ -210,7 +210,8 @@ impl Lib {
         #[cfg(windows)]
         {
             let copy = Copy::of(path).map_err(failed)?;
-            Self::load_from(&copy.path().to_owned(), Some(copy))
+            let path = copy.path().to_owned();
+            Self::load_from(&path, Some(copy))
         }
         #[cfg(not(windows))]
         {
@@ -249,6 +250,8 @@ impl Lib {
     fn finish_open(&self, raw: *mut c_void, data: Option<Vec<u8>>) -> Result<Document> {
         let fns = &self.0.fns;
         if unsafe { (fns.FPDF_GetPageCount)(raw) } < 1 {
+            // Its size differs from system to system.
+            #[allow(clippy::unnecessary_cast)]
             let code = unsafe { (fns.FPDF_GetLastError)() } as u32;
             let reason = match code {
                 0 => "Success",

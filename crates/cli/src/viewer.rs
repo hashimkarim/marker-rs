@@ -130,9 +130,15 @@ fn dpi(options: &Values) -> Result<f64> {
 impl Viewer {
     pub fn new(defaults: Value, max_upload: usize) -> Result<Self> {
         let folder = std::env::temp_dir().join(format!("marker_viewer_{}", random_id()?));
-        let mut private = std::fs::DirBuilder::new();
+        #[cfg(not(unix))]
+        // The folder for temporary files is the user's own there.
+        let private = std::fs::DirBuilder::new();
         #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut private, 0o700);
+        let private = {
+            let mut private = std::fs::DirBuilder::new();
+            std::os::unix::fs::DirBuilderExt::mode(&mut private, 0o700);
+            private
+        };
         private.create(&folder)?;
         crate::TEMPORARY.lock().unwrap_or_else(PoisonError::into_inner).push(folder.clone());
         Ok(Viewer { defaults, max_upload, folder, files: Mutex::default() })
