@@ -1,11 +1,11 @@
-"""parity/cost.py [--figures] <rounds> <cores> <mode>... -- <file or folder>...
+"""parity/cost.py [--figures | --formulas] <rounds> <cores> <mode>... -- <file or folder>...
 
 Wall time, CPU time and peak memory of Marker and of the port on the same
 files and cores, in runs that take turns. A folder goes through `marker`, a
 file through `marker_single`, both as a user would call them. Memory is the
 sum over all processes of a run (PSS), sampled ten times a second.
-With --figures, compares the port with itself: without and with
---extract_figures.
+With --figures or --formulas, compares the port with itself: without and with
+--extract_figures or --read_formulas.
 """
 
 import os
@@ -20,8 +20,10 @@ from pathlib import Path
 DATA = Path(os.environ["MARKER_RS_DATA"])
 PROGRAMS = Path(os.environ.get("PARITY_PROGRAMS", DATA / "target/release"))
 SIDES = {"Python": DATA / "envs/marker/bin", "Rust": PROGRAMS}
-if "--figures" in sys.argv:
-    sys.argv.remove("--figures")
+ADDED = {"--figures": "--extract_figures", "--formulas": "--read_formulas"}
+added = ADDED.get(sys.argv[1]) if len(sys.argv) > 1 else None
+if added:
+    del sys.argv[1]
     SIDES = {"off": PROGRAMS, "on": PROGRAMS}
 
 
@@ -46,7 +48,7 @@ def run(side: str, mode: str, path: Path, cores: str) -> tuple[float, float, flo
     shutil.rmtree(out, ignore_errors=True)
     program = SIDES[side] / ("marker" if path.is_dir() else "marker_single")
     command = ["taskset", "-c", cores, program, path, "--mode", mode, "--output_dir", out]
-    command += ["--extract_figures"] * (side == "on")
+    command += [added] * (side == "on")
     env = {**os.environ, "HOME": str(DATA / "home")}
     begin = time.monotonic()
     process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)

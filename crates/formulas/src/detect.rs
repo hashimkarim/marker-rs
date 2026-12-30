@@ -76,7 +76,7 @@ impl Detector {
             [("im_shape", Input::F32(&shape)), ("image", Input::F32(&image)), ("scale_factor", Input::F32(&scale))];
         // Rows of a kind, a score and the four corners.
         let rows = self.session.run_for(&feed, &["fetch_name_0"])?.f32(0);
-        let mut found: Vec<&[f32]> = rows.data.chunks_exact(10).filter(|r| r[1] >= MIN_SCORE).collect();
+        let mut found: Vec<&[f32; 10]> = rows.data.as_chunks().0.iter().filter(|r| r[1] >= MIN_SCORE).collect();
         found.sort_by(|a, b| b[1].total_cmp(&a[1]));
         let mut out: Vec<Formula> = Vec::new();
         for row in found.into_iter().filter(|r| r[0] == DISPLAY || r[0] == INLINE) {
