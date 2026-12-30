@@ -9,6 +9,7 @@ use pyext::difflib::{SequenceMatcher, Tag};
 use pyext::{category, is_alpha, is_space, median, strip};
 
 use crate::agree::{readable, right_to_left, snippet};
+use crate::formula::{self, FormulaReader};
 use crate::layout::union;
 use crate::lines::{Ink, crop_lines};
 use crate::math_text::{Reading, latin_line};
@@ -190,6 +191,8 @@ pub struct Converter<'a> {
     /// never read the text layer
     pub force_ocr: bool,
     pub table_heads: bool,
+    /// not in Indra: another reader of formulas
+    pub formulas: Option<FormulaReader<'a>>,
 }
 
 /// The pages of one PDF file.
@@ -230,7 +233,7 @@ impl Converter<'_> {
 
     fn read_image(&self, state: &mut State, page: &PdfPage, note: &str, turn: bool) -> Result<Page> {
         let gray = render(page, self.page_scale(page))?;
-        let mut out = self.ocr.read_page(state, &gray, turn, self.table_heads)?;
+        let mut out = self.ocr.read_page(state, &gray, turn, self.table_heads, self.formulas)?;
         out.note = format!("{note}; {}", out.note);
         Ok(out)
     }
@@ -343,6 +346,9 @@ impl Converter<'_> {
         self.read_math(state, &gray, &boxes, &mut read, source)?;
         let (mut kept, mut lines): (Vec<Box5>, Vec<Read>) =
             boxes.iter().zip(read).filter_map(|(b, r)| Some((*b, r?))).unzip();
+        if let Some(formulas) = self.formulas.filter(|_| !vertical && formula::expected(&lines, state)) {
+            formula::place(formulas(&gray), state, self.ocr.vocab(), &kept, &mut lines);
+        }
         for (r, b) in side.iter().zip(&side_boxes) {
             let x = (b[0] + b[2]) as f64 / 2.0; // one x: a sideways line is never cut
             kept.push(*b);

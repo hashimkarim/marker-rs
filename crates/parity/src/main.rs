@@ -69,7 +69,8 @@ fn indra(path: &Path) -> Result<Value, Error> {
     let file = indra::PdfFile { lib, path, doc: &doc };
     let mut state = indra::State::default();
     let mut page_of = |force_ocr: bool, i: usize| {
-        let p = indra::Converter { ocr, dpi: 192.0, force_ocr, table_heads: false }.page(&mut state, &file, i);
+        let p = indra::Converter { ocr, dpi: 192.0, force_ocr, table_heads: false, formulas: None }
+            .page(&mut state, &file, i);
         json!({
             "source": p.source, "note": p.note, "rotation": p.rotation, "skew": p.skew, "vertical": p.vertical,
             "lines": p.lines.iter().map(|l| json!({"box": l.bbox, "text": l.text, "conf": l.conf})).collect::<Vec<_>>(),
@@ -83,7 +84,7 @@ fn indra(path: &Path) -> Result<Value, Error> {
         let mut out = json!({"auto": page_of(false, i)});
         if i < OCR_PAGES {
             let page = doc.page(i)?;
-            let conv = indra::Converter { ocr, dpi: 192.0, force_ocr: true, table_heads: false };
+            let conv = indra::Converter { ocr, dpi: 192.0, force_ocr: true, table_heads: false, formulas: None };
             let (w, h, pixels) = page.render_gray(conv.page_scale(&page))?;
             let gray = imgops::Gray::from_vec(w, h, pixels);
             let boxes = ocr.detect(&gray)?.boxes;
@@ -389,6 +390,20 @@ fn document(path: &Path, config: marker::config::Config) -> Result<Value, Error>
     }))
 }
 
+/// A crop of a formula: what the model sees of it, and its LaTeX.
+fn formula(path: &Path) -> Result<Value, Error> {
+    static READER: std::sync::OnceLock<formulas::Reader> = std::sync::OnceLock::new();
+    let load = || {
+        let [_, dir] = marker::ocr::formula_folders().unwrap();
+        formulas::Reader::load(&dir, 4).unwrap()
+    };
+    let image = pictures::open(&std::fs::read(path)?).map_err(|e| format!("{e:?}"))?.pixels.to_rgb();
+    let image = imgops::Gray::from_vec(image.w, image.h, imgops::rgb_to_l(image.data.as_flattened()));
+    let input = formulas::input(&image);
+    let sum = crc32(input.data.iter().flat_map(|v| v.to_le_bytes()));
+    Ok(json!({"input": sum, "latex": READER.get_or_init(load).read(&image)?}))
+}
+
 fn main() -> Result<(), Error> {
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).is_some_and(|a| a == "ops") {
@@ -421,6 +436,7 @@ fn main() -> Result<(), Error> {
         "table_balanced" => |path: &Path| document(path, special("table.TableConverter", "balanced")),
         "ocr" => |path: &Path| document(path, special("ocr.OCRConverter", "fast")),
         "ocr_balanced" => |path: &Path| document(path, special("ocr.OCRConverter", "balanced")),
+        "formulas" => formula,
         "configs" => configs,
         "llm" => |path: &Path| document(path, llm_config()),
         _ => return Err(format!("unknown stage {stage}").into()),

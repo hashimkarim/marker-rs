@@ -46,8 +46,8 @@ run() { # side name bin
     [[ $code != 2 ]] || cat "../$2.log" >> usage.txt
   done
   # times and working folders differ
-  # Marker has neither --extract_figures nor --cpu_limit: their help is the only addition.
-  [[ $1 != rs ]] || sed -i '/^  --extract_figures  /,/version\.$/d; /^  --cpu_limit /,/version\.$/d' stdout.txt
+  # Marker has no --extract_figures, --read_formulas and --cpu_limit: their help is the only addition.
+  [[ $1 != rs ]] || sed -i '/^  --extract_figures  /,/version\.$/d; /^  --read_formulas  /,/version\.$/d; /^  --cpu_limit /,/version\.$/d' stdout.txt
   sed -i -E "s/ in [0-9.]+s \([0-9.]+ pages\/sec\)//; s|$work/$1/|/|" stdout.txt
 }
 [[ $# -gt 0 ]] || set -- $(printf '%s\n' "${!cases[@]}" | sort)

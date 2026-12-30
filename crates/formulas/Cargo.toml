@@ -1,0 +1,15 @@
+[package]
+name = "formulas"
+description = "Finds formulas on a page with PP-DocLayoutV4 and reads them as LaTeX with PP-FormulaNet plus-M"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cores.workspace = true
+fancy-regex.workspace = true
+ftfy.workspace = true
+imgops.workspace = true
+indra.workspace = true
+serde_json.workspace = true

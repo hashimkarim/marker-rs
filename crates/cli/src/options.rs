@@ -150,11 +150,12 @@ fn skill() -> [Opt; 2] {
 }
 
 /// Options that Python does not have.
-pub const ADDED: [&str; 2] = ["extract_figures", "cpu_limit"];
+pub const ADDED: [&str; 3] = ["extract_figures", "read_formulas", "cpu_limit"];
 
-fn added() -> [Opt; 2] {
+fn added() -> [Opt; 3] {
     let figures = "Keep the images and drawings of a PDF in the modes 'fast' and 'no_ocr'. Not in the Python version.";
-    [Opt::new(ADDED[0], Kind::Flag, figures), cpu_limit()]
+    let formulas = "Read formulas with a model made for them in the mode 'fast', which takes longer. Downloads 340 MB the first time. Not in the Python version.";
+    [Opt::new(ADDED[0], Kind::Flag, figures), Opt::new(ADDED[1], Kind::Flag, formulas), cpu_limit()]
 }
 
 fn cpu_limit() -> Opt {
@@ -163,7 +164,7 @@ fn cpu_limit() -> Opt {
     } else {
         "Use at most this percentage of the processor, from 1 to 100, and let other programs go first. Not in the Python version."
     };
-    Opt::new(ADDED[1], Kind::Int, help)
+    Opt::new(ADDED[2], Kind::Int, help)
 }
 
 fn command(name: &'static str, help: &'static str, argument: &'static str, mut options: Vec<Opt>) -> Command {

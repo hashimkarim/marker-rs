@@ -3,6 +3,7 @@
 
 use std::env::var_os;
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use crate::{LOGGER, Result};
@@ -46,10 +47,21 @@ fn get(
 
 /// Saves a file under another name first, so that a broken download is not
 /// taken for the file.
-fn save(mut body: ureq::Body, to: &Path) -> Result<()> {
+fn save(body: ureq::Body, to: &Path) -> Result<()> {
+    save_checked(body, to, None)
+}
+
+/// The same for a file whose SHA-256 is known: another is not kept.
+fn save_checked(mut body: ureq::Body, to: &Path, sha256: Option<&str>) -> Result<()> {
     let name = to.file_name().unwrap_or_default().to_string_lossy();
     let part = to.with_file_name(format!(".{name}.{}.tmp", std::process::id()));
     std::io::copy(&mut body.as_reader(), &mut fs::File::create(&part)?)?;
+    if let Some(wanted) = sha256
+        && self::sha256(&part)? != wanted
+    {
+        fs::remove_file(&part).ok();
+        return Err(format!("the download of {name} is not the file it should be").into());
+    }
     fs::rename(&part, to).or_else(|e| {
         // Windows does not replace a file that another process has open, which
         // then has downloaded the same.
@@ -59,16 +71,38 @@ fn save(mut body: ureq::Body, to: &Path) -> Result<()> {
     Ok(())
 }
 
+/// A file's SHA-256 in hexadecimal.
+fn sha256(path: &Path) -> Result<String> {
+    let mut hash = ring::digest::Context::new(&ring::digest::SHA256);
+    let mut file = fs::File::open(path)?;
+    let mut bytes = vec![0; 1 << 20];
+    loop {
+        match file.read(&mut bytes)? {
+            0 => return Ok(hash.finish().as_ref().iter().map(|b| format!("{b:02x}")).collect()),
+            n => hash.update(&bytes[..n]),
+        }
+    }
+}
+
 /// Downloads a file into `dir` unless it is there.
 pub fn download(repo: &str, revision: &str, file: &str, dir: &Path) -> Result<PathBuf> {
+    fetch(repo, revision, file, dir, None)
+}
+
+/// The same for a file whose SHA-256 is known.
+pub fn download_checked(repo: &str, revision: &str, file: &str, dir: &Path, sha256: &str) -> Result<PathBuf> {
+    fetch(repo, revision, file, dir, Some(sha256))
+}
+
+fn fetch(repo: &str, revision: &str, file: &str, dir: &Path, sha256: Option<&str>) -> Result<PathBuf> {
     let to = dir.join(file);
     if to.metadata().is_ok_and(|m| m.len() > 0) {
         return Ok(to);
     }
-    fs::create_dir_all(dir)?;
+    fs::create_dir_all(to.parent().unwrap_or(dir))?;
     let failed = |e: ureq::Error| format!("could not download {file} of {repo} from Hugging Face: {e}");
     let answer = get(&ureq::agent(), repo, revision, file).call().map_err(failed)?;
-    save(answer.into_body(), &to)?;
+    save_checked(answer.into_body(), &to, sha256)?;
     Ok(to)
 }
 

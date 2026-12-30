@@ -8,6 +8,7 @@ use imgops::{Gray, Rgb, rgb_to_l};
 use indra::{BLOCK_CLASSES, Box5, Ocr, State};
 use pyext::{is_alpha, lstrip, mean_f32, median, median_f32, pairwise_sum, round_n, split_lines, split_ws, strip};
 
+use super::formulas::Reader as FormulaReader;
 use super::html::{display_math, format_block_html, format_inline_html, format_list_html, join_lines, starts_item};
 use super::{BlockResult, LayoutBox, LayoutResult, PageResult};
 use crate::providers::Provider;
@@ -27,6 +28,7 @@ const MATH_COMMANDS: [&str; 9] =
 pub struct Indra {
     dir: Option<PathBuf>,
     ocr: Arc<OnceLock<Ocr>>,
+    formulas: Arc<FormulaReader>,
     /// What one page leaves for the next, which clones do not share.
     state: Mutex<State>,
 }
@@ -135,14 +137,14 @@ impl Pieces {
 
 impl Clone for Indra {
     fn clone(&self) -> Self {
-        Indra { dir: self.dir.clone(), ocr: self.ocr.clone(), state: Mutex::default() }
+        Indra { dir: self.dir.clone(), ocr: self.ocr.clone(), formulas: self.formulas.clone(), state: Mutex::default() }
     }
 }
 
 impl Indra {
     /// `dir` holds the models; without it they are looked up when needed.
     pub fn new(dir: Option<PathBuf>) -> Self {
-        Indra { dir, ocr: Arc::default(), state: Mutex::default() }
+        Indra { dir, ocr: Arc::default(), formulas: Arc::default(), state: Mutex::default() }
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -217,7 +219,7 @@ impl Indra {
         let [w, h] = Self::page_size(page);
         let gray = gray_of(page.lowres());
         let (sx, sy) = (w / gray.w.max(1) as f64, h / gray.h.max(1) as f64);
-        let read = ocr.read_page(state, &gray, false, false)?;
+        let read = ocr.read_page(state, &gray, false, false, None)?;
         let region = |b: indra::Block| Region {
             label: surya_label(b.label),
             bbox: [b.bbox[0] * sx, b.bbox[1] * sy, b.bbox[2] * sx, b.bbox[3] * sy].map(|v| round_n(v, 1)),
@@ -324,9 +326,17 @@ impl Indra {
     }
 
     /// Reads pages of a PDF, from their text where it is good.
-    pub fn read_pdf(&self, path: &Path, pages: &[usize], force_ocr: bool) -> Result<Vec<(PageResult, Source)>> {
+    pub fn read_pdf(
+        &self,
+        path: &Path,
+        pages: &[usize],
+        force_ocr: bool,
+        read_formulas: bool,
+    ) -> Result<Vec<(PageResult, Source)>> {
+        let formulas = |page: &Gray| self.formulas.of_page(page);
+        let formulas = self.formula_reader(read_formulas, &formulas)?;
         let ocr = self.ocr()?;
-        let converter = indra::Converter { ocr, dpi: 192.0, force_ocr, table_heads: false };
+        let converter = indra::Converter { ocr, dpi: 192.0, force_ocr, table_heads: false, formulas };
         // PDFium must not run on two threads at once, so each has its own.
         let open = || {
             let lib = pdfium::Lib::shared()?;
@@ -349,9 +359,23 @@ impl Indra {
         })
     }
 
-    fn read_whole(&self, image: &Rgb) -> Result<PageResult> {
+    /// The reader of formulas, if they are to be read.
+    fn formula_reader<'a>(
+        &self,
+        wanted: bool,
+        reader: indra::FormulaReader<'a>,
+    ) -> Result<Option<indra::FormulaReader<'a>>> {
+        if wanted {
+            self.formulas.prepare()?;
+        }
+        Ok(wanted.then_some(reader))
+    }
+
+    fn read_whole(&self, image: &Rgb, read_formulas: bool) -> Result<PageResult> {
         let gray = gray_of(image);
-        let read = self.ocr()?.read_page(&mut self.state(), &gray, true, false)?;
+        let formulas = |page: &Gray| self.formulas.of_page(page);
+        let formulas = self.formula_reader(read_formulas, &formulas)?;
+        let read = self.ocr()?.read_page(&mut self.state(), &gray, true, false, formulas)?;
         Ok(page_result(&read, [gray.w as f64, gray.h as f64]))
     }
 
@@ -525,11 +549,12 @@ impl Indra {
         images: &[Arc<Rgb>],
         layouts: Option<&[LayoutResult]>,
         full_page: bool,
+        read_formulas: bool,
     ) -> Result<Vec<PageResult>> {
         let boxes = |i: usize| layouts.and_then(|l| l.get(i)).map(|l| l.boxes.as_slice());
         let read = |(i, image): (usize, &Arc<Rgb>)| {
             if full_page {
-                let page = self.read_whole(image)?;
+                let page = self.read_whole(image, read_formulas)?;
                 return Ok(match boxes(i) {
                     Some(boxes) if page.blocks.is_empty() && !boxes.is_empty() => self.read_regions(image, boxes),
                     _ => page,

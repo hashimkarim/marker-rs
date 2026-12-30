@@ -23,6 +23,9 @@ settings! {
         default_token_budget: usize = 8192,
         mode: String = "balanced".into(),
         ocr_backend: String = "auto".into(),
+        /// Not in Marker: formulas are read by a model made for them where
+        /// Indra reads whole pages.
+        read_formulas: bool = false,
     }
 }
 
@@ -118,6 +121,10 @@ impl OcrBuilder {
         Reader::select(&self.mode, &self.ocr_backend)
     }
 
+    fn reads_formulas(&self) -> bool {
+        self.read_formulas && matches!(&*self.mode, "indra" | "fast")
+    }
+
     fn is_pdf(provider: &dyn Provider) -> bool {
         provider.pdf().is_some() && provider.path().to_string_lossy().to_lowercase().ends_with(".pdf")
     }
@@ -149,7 +156,7 @@ impl OcrBuilder {
         }
         let numbers: Vec<usize> = pages.iter().map(|p| p.number()).collect();
         let force_ocr = provider.pdf().is_some_and(|p| p.settings.force_ocr);
-        let read = models.indra.read_pdf(provider.path(), &numbers, force_ocr)?;
+        let read = models.indra.read_pdf(provider.path(), &numbers, force_ocr, self.reads_formulas())?;
         for (page, (read, source)) in pages.iter_mut().zip(read) {
             if is_balanced {
                 let html = read.blocks.iter().map(|b| b.html.as_str()).collect::<Vec<_>>().join(" ");
@@ -182,13 +189,21 @@ impl OcrBuilder {
                 // any, the model finds its own.
                 let has_boxes = requests.layouts.iter().any(|l| !l.boxes.is_empty());
                 let layouts = has_boxes.then_some(&requests.layouts[..]);
-                let read = models.read(self.reader(), &requests.images, layouts, true, !is_vlm_mode(&self.mode))?;
+                let read = models.read(
+                    self.reader(),
+                    &requests.images,
+                    layouts,
+                    true,
+                    !is_vlm_mode(&self.mode),
+                    self.reads_formulas(),
+                )?;
                 for ((&i, image), read) in bad.iter().zip(&requests.images).zip(read) {
                     let size = [image.w as f64, image.h as f64];
                     replace_structure(&mut document.pages[i], read, size, Method::Surya, false);
                 }
             } else {
-                let read = models.read(self.reader(), &requests.images, Some(&requests.layouts), false, false)?;
+                let read =
+                    models.read(self.reader(), &requests.images, Some(&requests.layouts), false, false, false)?;
                 apply_html(document, read, &requests.blocks, false);
             }
         }
@@ -211,12 +226,12 @@ impl OcrBuilder {
         }
         let requests = self.requests(document, &pages, |id| is_flagged(id, document))?;
         let has_html = |id: &BlockId| document.block(*id).html().is_some();
-        let read = match models.read(self.reader(), &requests.images, Some(&requests.layouts), false, false) {
+        let read = match models.read(self.reader(), &requests.images, Some(&requests.layouts), false, false, false) {
             Err(e) if e.is::<crate::ocr::SpawnError>() => {
                 if requests.blocks.iter().flatten().all(has_html) {
                     return Ok(());
                 }
-                models.read(Reader::Indra, &requests.images, Some(&requests.layouts), false, false)?
+                models.read(Reader::Indra, &requests.images, Some(&requests.layouts), false, false, false)?
             }
             read => read?,
         };

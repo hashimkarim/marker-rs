@@ -3,6 +3,7 @@
 mod agree;
 mod detect;
 mod document;
+mod formula;
 mod layout;
 mod lines;
 mod lm;
@@ -23,11 +24,13 @@ mod token;
 mod vocab;
 
 pub use document::{Converter, PdfFile, has_good_text};
+pub use formula::{Formula, FormulaReader};
 pub use layout::{Block, heads_plausible, join_lines, split_blocks, table_html, table_html_heads, table_part, union};
+pub use math::read_json;
 pub use ocr::{Layout, Ocr, Read, State, to_page};
 pub use order::{BLOCK_CLASSES, class_of, xycut_blocks};
 pub use page::{CELL_GAP, Line, Lines, Page, split_line};
-pub use session::with_threads;
+pub use session::{Folder, Input, Session, Tensor, unpack, with_threads};
 pub use table_rel::read_table;
 
 /// x0, y0, x1, y1, score

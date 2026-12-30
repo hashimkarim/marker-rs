@@ -9,9 +9,10 @@ use ort::environment::Environment;
 use ort::ep::CPU;
 use ort::session::Session as OrtSession;
 use ort::session::builder::GraphOptimizationLevel;
+use ort::session::{OutputSelector, RunOptions};
 use ort::value::{TensorRef, ValueType};
 
-use crate::Result;
+use crate::{Error, Result};
 
 fn tensor<T: Copy + Default>(shape: &[i64], data: &[T]) -> Tensor<T> {
     Tensor { shape: shape.iter().map(|&d| d as usize).collect(), data: data.to_vec() }
@@ -128,14 +129,42 @@ pub fn with_threads<T>(threads: usize, f: impl FnOnce() -> T) -> T {
     out
 }
 
+/// The one environment of the process.
+fn environment() -> Result<&'static Environment> {
+    static ENVIRONMENT: OnceLock<std::result::Result<Environment, String>> = OnceLock::new();
+    let environment = ENVIRONMENT.get_or_init(|| ort::init().with_telemetry(false).build().map_err(|e| e.to_string()));
+    Ok(environment.as_ref().map_err(String::as_str)?)
+}
+
+/// Writes a model whose weights are packed as `to`, with its weights as they
+/// are used in a file beside it. ONNX Runtime unpacks them each time it loads
+/// such a model, which takes seconds and gigabytes.
+pub fn unpack(from: &Path, to: &Path) -> Result<()> {
+    let weights = to.with_extension("data");
+    let weights = weights.file_name().and_then(|n| n.to_str()).ok_or("a model without a name")?;
+    (|| {
+        OrtSession::builder(environment()?)?
+            .with_execution_providers([CPU::default().with_arena_allocator(false).build()])
+            .map_err(ort::Error::<()>::from)?
+            .with_optimization_level(GraphOptimizationLevel::Level1)
+            .map_err(ort::Error::<()>::from)?
+            .with_config_entry("session.disable_prepacking", "1")
+            .map_err(ort::Error::<()>::from)?
+            .with_config_entry("session.optimized_model_external_initializers_file_name", weights)
+            .map_err(ort::Error::<()>::from)?
+            .with_config_entry("session.optimized_model_external_initializers_min_size_in_bytes", "1024")
+            .map_err(ort::Error::<()>::from)?
+            .with_optimized_model_path(to)
+            .map_err(ort::Error::<()>::from)?
+            .commit_from_file(from)?;
+        Ok(())
+    })()
+    .map_err(|e: Error| format!("{}: {e}", from.display()).into())
+}
+
 impl Instance {
     fn load(path: &Path, threads: usize) -> Result<Instance> {
-        // a process has one environment
-        static ENVIRONMENT: OnceLock<std::result::Result<Environment, String>> = OnceLock::new();
-        let environment = ENVIRONMENT
-            .get_or_init(|| ort::init().with_telemetry(false).build().map_err(|e| e.to_string()))
-            .as_ref()
-            .map_err(String::as_str)?;
+        let environment = environment()?;
         // builder errors hold the builder itself, which cannot change threads
         let session = (|| {
             OrtSession::builder(environment)?
@@ -240,6 +269,15 @@ impl Session {
 
     /// Runs the model; inputs it does not declare are left out.
     pub fn run(&self, inputs: &[(&str, Input)]) -> Result<Outputs> {
+        self.run_with(inputs, OutputSelector::default())
+    }
+
+    /// Runs the model for some of its outputs only.
+    pub fn run_for(&self, inputs: &[(&str, Input)], wanted: &[&str]) -> Result<Outputs> {
+        self.run_with(inputs, wanted.iter().fold(OutputSelector::no_default(), |all, name| all.with(*name)))
+    }
+
+    fn run_with(&self, inputs: &[(&str, Input)], outputs: OutputSelector) -> Result<Outputs> {
         let mut feed: Vec<(&str, ort::session::SessionInputValue)> = Vec::with_capacity(inputs.len());
         for (name, value) in inputs {
             if !self.has_input(name) {
@@ -253,7 +291,8 @@ impl Session {
             feed.push((name, value));
         }
         let mut instance = self.instance()?;
-        let outputs = instance.session.run(feed)?;
+        let options = RunOptions::new()?.with_outputs(outputs);
+        let outputs = instance.session.run_with_options(feed, &options)?;
         let mut out = Vec::with_capacity(outputs.len());
         for (_, value) in outputs.iter() {
             out.push(if let Ok((shape, data)) = value.try_extract_tensor::<f32>() {

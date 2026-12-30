@@ -9,6 +9,7 @@ use pyext::{exp_f32, is_alpha, log_f32, mean_f32, median_f32, pairwise_sum_f32};
 
 use crate::agree::{Alignment, forced_gaps, layer_text, target_ids, writes};
 use crate::detect::{self, OUT_STRIDE, page_to_input};
+use crate::formula::Formula;
 use crate::lines::{Ink, crop_line, crop_lines, crop_width, is_dark_line, line_batches, pad_batch, parallel, widen};
 use crate::lm::LanguageModel;
 use crate::math::{MATH_MIN_CONF, MathReader, read_json};
@@ -49,6 +50,8 @@ pub struct State {
     pub page_rtl: Option<bool>,
     /// lines that MathRec's reading replaced, by that reading
     pub accepted: HashMap<String, (Read, Reading)>,
+    /// display formulas that another model has read
+    pub display: Vec<Formula>,
 }
 
 pub struct Recognizer {
@@ -117,6 +120,25 @@ pub struct Layout {
     pub same: Tensor<f32>,
     /// [3, N, N] logits "same row, column, cell"
     pub table: Option<Tensor<f32>>,
+}
+
+impl Layout {
+    /// Adds a line that is a block of its own, of the class of another line.
+    pub fn add_line(&mut self, like: Option<usize>) {
+        let n = self.same.shape[0];
+        let classes = self.class.shape[1];
+        let class = like.map_or(vec![0.0; classes], |i| self.class.at(i).to_vec());
+        self.class.data.extend(class);
+        self.class.shape[0] = n + 1;
+        let widen = |square: &[f32]| -> Vec<f32> {
+            let rows = square.chunks_exact(n).flat_map(|row| row.iter().copied().chain([-1.0]));
+            rows.chain(vec![-1.0; n + 1]).collect()
+        };
+        self.same = Tensor::new(&[n + 1, n + 1], widen(&self.same.data));
+        if let Some(table) = &mut self.table {
+            *table = Tensor::new(&[3, n + 1, n + 1], table.data.chunks_exact(n * n).flat_map(widen).collect());
+        }
+    }
 }
 
 fn heights(boxes: &[Box5]) -> Vec<f32> {
@@ -654,14 +676,7 @@ impl Ocr {
                 continue;
             }
             let line = &mut out[j];
-            if line.tokens[0].is_id() {
-                for t in &mut line.tokens {
-                    if let Kind::Id(id) = t.kind {
-                        let text = self.rec.vocab.decode([id]);
-                        *t = Token::text(if text.is_empty() { " ".to_owned() } else { text }, t.x, None);
-                    }
-                }
-            }
+            line.tokens.iter_mut().for_each(|t| *t = t.spelled(&self.rec.vocab));
             line.tokens = splice(&line.tokens, x0, x1, formula);
             line.text.clear();
             line.tokens.iter().for_each(|t| t.push_to(&mut line.text));

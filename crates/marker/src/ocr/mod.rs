@@ -1,6 +1,7 @@
 //! Recognition models behind one interface: Indra in this process, Surya on
 //! an inference server.
 
+mod formulas;
 mod html;
 mod indra;
 pub(crate) use indra::gray_of;
@@ -16,6 +17,7 @@ use crate::Result;
 use crate::schema::{BlockType, Polygon};
 
 pub use ::surya::{SpawnError, has_repeat_loop};
+pub use formulas::folders as formula_folders;
 pub use html::format_inline_html;
 pub use indra::{Indra, Source as PageSource};
 
@@ -73,14 +75,15 @@ impl Models {
         layouts: Option<&[LayoutResult]>,
         full_page: bool,
         may_fall_back: bool,
+        read_formulas: bool,
     ) -> Result<Vec<PageResult>> {
         if reader == Reader::Indra {
-            return self.indra.read(images, layouts, full_page);
+            return self.indra.read(images, layouts, full_page, read_formulas);
         }
         match surya::read(&self.surya, images, layouts, full_page) {
             Err(e) if may_fall_back && e.is::<SpawnError>() => {
                 crate::log::warning(&format!("Surya inference server unavailable ({e}); falling back to Indra."));
-                self.indra.read(images, layouts, full_page)
+                self.indra.read(images, layouts, full_page, read_formulas)
             }
             read => read,
         }

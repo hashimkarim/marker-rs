@@ -10,6 +10,7 @@ publish = false
 
 [workspace.dependencies]
 cores = { path = "crates/cores" }
+formulas = { path = "crates/formulas" }
 figures = { path = "crates/figures" }
 pdfium = { path = "crates/pdfium" }
 imgops = { path = "crates/imgops" }

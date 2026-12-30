@@ -167,7 +167,8 @@ impl TableProcessor {
             layouts.push(LayoutResult { boxes: vec![whole], size, error: false });
             images.push(Arc::new(image));
         }
-        let ask = |reader, may_fall_back| context.models.read(reader, &images, Some(&layouts), false, may_fall_back);
+        let ask =
+            |reader, may_fall_back| context.models.read(reader, &images, Some(&layouts), false, may_fall_back, false);
         let has_html = tables.iter().all(|(_, id)| document.block(*id).html().is_some());
         let read = match ask(reader, !is_vlm_mode(&self.mode) && !has_html) {
             Err(e) if e.is::<SpawnError>() && !is_vlm_mode(&self.mode) => {

@@ -71,7 +71,7 @@ impl Processor for EquationProcessor {
         if images.is_empty() {
             return Ok(());
         }
-        let read = context.models.read(reader, &images, Some(&layouts), false, !is_vlm_mode(&self.mode))?;
+        let read = context.models.read(reader, &images, Some(&layouts), false, !is_vlm_mode(&self.mode), false)?;
         for (ids, page) in targets.into_iter().zip(read) {
             assert_eq!(ids.len(), page.blocks.len(), "one result per equation");
             for (id, read) in ids.into_iter().zip(page.blocks) {

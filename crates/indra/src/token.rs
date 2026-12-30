@@ -43,6 +43,13 @@ impl Token {
         matches!(self.kind, Kind::Id(_))
     }
 
+    /// The token with the text of its vocabulary number instead of that.
+    pub fn spelled(&self, vocab: &Vocab) -> Token {
+        let Kind::Id(id) = self.kind else { return self.clone() };
+        let text = vocab.decode([id]);
+        Token::text(if text.is_empty() { " ".to_owned() } else { text }, self.x, None)
+    }
+
     pub fn is_formula(&self) -> bool {
         matches!(self.kind, Kind::Formula(..))
     }

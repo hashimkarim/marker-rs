@@ -7,6 +7,7 @@ use imgops::Gray;
 use pyext::{is_alpha, mean, round_n, strip};
 use regex::Regex;
 
+use crate::formula::{self, FormulaReader, Ordered};
 use crate::layout::{Block, Cells, block_markdown, page_blocks, round_box, split_blocks};
 use crate::ocr::{Ocr, Read, State};
 use crate::order::{GRID, TABLE, class_of, xycut_blocks};
@@ -305,7 +306,14 @@ impl Ocr {
     }
 
     /// Reads a page image. `turn`: the page may lie sideways or upside down.
-    pub fn read_page(&self, state: &mut State, gray: &Gray, turn: bool, table_heads: bool) -> Result<Page> {
+    pub fn read_page(
+        &self,
+        state: &mut State,
+        gray: &Gray,
+        turn: bool,
+        table_heads: bool,
+        formulas: Option<FormulaReader>,
+    ) -> Result<Page> {
         let small = preview(gray);
         let tilt = estimate_skew(&small, self.threads);
         let k = if turn { self.turn_of(state, gray, &small, tilt)? } else { 0 };
@@ -315,6 +323,9 @@ impl Ocr {
         let mut read = self.recognize(state, &gray, &found.boxes, vertical)?;
         if self.rotated_lines && !vertical {
             read_rotated(self, state, &gray, &mut found, &mut read)?;
+        }
+        if let Some(formulas) = formulas.filter(|_| !vertical && formula::expected(&read, state)) {
+            formula::place(formulas(&gray), state, self.vocab(), &found.boxes, &mut read);
         }
         let how = Lines { gray: Some(&gray), vertical, from_layer: false, table_heads };
         let mut page = self.assemble(state, (gray.w, gray.h), found.boxes, read, how)?;
@@ -392,7 +403,6 @@ impl Ocr {
                 (order, layout) = order_lines(&boxes, &read)?;
             }
         }
-        state.accepted.clear();
         if let Some(l) = layout.as_mut().filter(|_| how.vertical) {
             // the order model does not know vertical pages
             let n = boxes.len();
@@ -427,6 +437,12 @@ impl Ocr {
                 (order, layout) = order_lines(&boxes, &read)?;
             }
         }
+
+        for formula in std::mem::take(&mut state.display) {
+            let (boxes, read, order) = (&mut boxes, &mut read, &mut order);
+            Ordered { boxes, read, order, layout: layout.as_mut() }.place(&formula, state, vocab);
+        }
+        state.accepted.clear();
 
         let lines = order
             .iter()
