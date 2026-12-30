@@ -45,11 +45,11 @@ fn name(path: &Path) -> String {
 }
 
 /// How many files to convert at a time. More would not help a server that
-/// answers `parallel` questions at a time. With `formulas` each needs 2.5 GB and
-/// uses four cores.
+/// answers `parallel` questions at a time. With `formulas` each holds models of
+/// 0.9 GB, so there are at most two.
 fn worker_count(parallel: Option<usize>, formulas: bool) -> usize {
     if formulas {
-        return (cores::allowed() / 4).max(1);
+        return (cores::allowed() / 2).clamp(1, 2);
     }
     let cores = cores::physical().unwrap_or(4).saturating_sub(2).max(1);
     parallel.map_or(cores, |p| cores.min((p as f64 * 1.5).ceil() as usize))
