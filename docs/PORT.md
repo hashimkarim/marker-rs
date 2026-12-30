@@ -278,6 +278,90 @@ or a cover (many words), or handwriting.
   `paddle2onnx` 2.1.0 and give the same boxes on three pages (largest
   difference 0.0002 of a pixel).
 
+### `--read_formulas`
+
+Reads the formulas of a PDF in `fast` with models made for them, on the
+processor. It also works from a config file (`"read_formulas": true`), but not
+through the HTTP server, whose fields are Marker's. The other modes ignore it:
+`no_ocr` reads nothing, and in `balanced` and `vllm` the large model does it.
+
+PP-DocLayoutV4 finds the formulas of a page and PP-FormulaNet plus-M writes them
+as LaTeX (`crates/formulas`). `indra/src/formula.rs` then puts them in the place
+of what Indra read: a display formula becomes a block of its own, where the
+reading order had the lines it covers; an inline one goes into its line. As that
+happens before Marker's blocks are made, all output formats have them. The rules:
+
+- **Which pages.** Only pages on which Indra's own small model for formulas read
+  one of at least eight symbols; finding formulas takes about 2 s of processor
+  time a page. Of the olmOCR pages on which that model read anything, this skips
+  16 of the 19 without a formula to read, and 3 of the 73 with one.
+- **Which formulas.** All display formulas, and inline ones that are at least
+  four times as wide as high. Shorter ones are a symbol or two, which Indra reads.
+- **What is not used.** LaTeX with unequal braces or a dollar sign, a reading
+  without an end, and Chinese on a page that has none. Indra's reading stays there.
+
+The number of an equation stays only if Indra read it, and mostly it does not,
+with or without the option.
+
+If the models cannot be loaded or run, the conversion ends with an error, not
+with Indra's formulas.
+
+- **Score.** olmOCR-Bench with `parity/score.sh`, without → with, passed tests
+  in brackets, both with `--extract_figures`:
+
+  | Suite | without | with |
+  | --- | --- | --- |
+  | overall | 65.9 | 71.0 |
+  | arXiv maths | 60.6 (100/165) | 76.4 (126/165) |
+  | maths in old scans | 24.8 (97/391) | 49.9 (195/391) |
+  | headers and footers | 83.8 (62/74) | 83.8 (62/74) |
+  | long tiny text | 84.2 (170/202) | 84.2 (170/202) |
+  | several columns | 68.9 (82/119) | 68.9 (82/119) |
+  | old scans | 29.4 (45/153) | 29.4 (45/153) |
+  | tables | 75.6 (124/164) | 75.6 (124/164) |
+
+- **Cost.** `parity/cost.py --formulas 3 0-3 fast` on the documents (the 210
+  pages once), four threads. A formula takes about 1.5 s of processor time, so it
+  depends on how many there are; files without any take as long as before.
+  MinerU's `basic`, which reads formulas with the same model, takes 20 s for
+  ResNet and 100 s for NACA on these cores (mineru-rs), so for a file full of
+  formulas this option is no faster than that:
+
+  | Files | Wall time, s | CPU time, s | Peak memory, MB |
+  | --- | --- | --- | --- |
+  | Census | 10.5 → 10.6 | 37 → 37 | 2748 → 2636 |
+  | NACA 1135, 195 formulas | 4.6 → 114 | 15 → 363 | 874 → 1646 |
+  | NIST ITL | 1.2 → 1.1 | 3.9 → 3.8 | 513 → 486 |
+  | NIST SP 800-37 | 8.5 → 8.5 | 30 → 31 | 923 → 852 |
+  | ResNet, 9 formulas | 3.7 → 10.1 | 12 → 33 | 927 → 1567 |
+  | 210 olmOCR pages | 56 → 340 | 222 → 1203 | 4120 → 3018 |
+
+- **`marker`** has at most two workers with it, unless `--workers` says otherwise,
+  as each loads the models (about 0.9 GB). With six the 210 pages took 305 s and
+  7.9 GB.
+- **The first time** it downloads 340 MB. ONNX Runtime would need 2.5 GB and
+  seconds to unpack the 8-bit weights each time it loads them, so that is done
+  once: ResNet took 28 s and 3.1 GB then. After that the models take 0.63 GB in
+  the cache folder.
+- **Against PaddleX.** `parity/formulas.sh`: on 215 formulas from the olmOCR
+  pages and papers, the model gets the same values as from PaddleX 3.8, to the
+  last bit, and the LaTeX is what PaddleX's code makes with the same model.
+  It is also that of the official model with full weights, 215 of 215.
+  Two things differ from PaddleX by intent: a reading that has repeated itself
+  for 256 symbols is stopped, and `\operatorname{l o g}` loses its spaces.
+- **Other papers.** In DDPM and GAN, which are not in olmOCR-Bench, `fast` has 11
+  and 4 display formulas, some of them wrong, and with the option 26 and 10.
+- **Rejected.** Only the display formulas (the overall score would be about
+  69.8), only those that Marker's layout finds (66.9), and leaving out inline
+  ones in lines that Indra's model has read already (12 tests fewer). A second
+  copy of the reader for more formulas at a time (NACA 15% faster, ResNet not,
+  0.6 GB more).
+- **Models**, pinned by revision and SHA-256 in `marker/src/ocr/formulas.rs`:
+  `PaddlePaddle/PP-DocLayoutV4_onnx` (official) and, for the reader,
+  `opendatalab/MinerU-4.5_models_onnx`, a smaller form of PaddlePaddle's model
+  that MinerU's authors made. PaddlePaddle has no ONNX file of it. Both are under
+  the Apache License 2.0 by their model cards.
+
 ## Status
 
 | Component | State | Proof |
@@ -312,6 +396,7 @@ or a cover (many words), or handwriting.
 | `marker` and `marker_single`: files, folders, chunks of a batch, skipping, workers, skill, output files | done | `parity/commands.sh`: all 21 cases equal: every output file byte by byte, standard output, usage errors, exit codes |
 | `OUTPUT_IMAGE_FORMAT` (JPEG, PNG, WebP, BMP, TIFF) and `OUTPUT_ENCODING` (UTF-8, UTF-16, UTF-32, Latin-1, ASCII, code pages) | done | `parity/ops.sh plain encodings webp`: BMP 300/300, TIFF 300/300, WebP 1000/1000, text 40/40 equal; `parity/commands.sh png webp tiff encoding` |
 | Accuracy and run-to-run variation of `balanced` with a real model | done | see Accuracy |
+| Reader of formulas (`--read_formulas`, an addition) | done | `parity/formulas.sh`: 215/215 formulas equal to PaddleX 3.8's; `parity/ops.sh pillow`: 6000/6000 equal |
 | Cost | done | see Cost |
 | Independent review of the port against the Python source | done for 78a1db9 | its ten findings are fixed or listed under "Deliberate differences" |
 | Block types and other settings from config files | done | `parity/stage.sh configs`: 40 configs on 10 documents equal |

@@ -108,6 +108,15 @@ limit a program, it works with fewer threads instead.
 them scans, it found 87 of 100 figures, and 89 of the 112 pictures it made were
 right.
 
+## Read formulas better
+
+`--read_formulas` reads the formulas of a PDF in `fast` with a model made for
+them, without a graphics card. On a benchmark of 210 pages it gets 76% of the
+formulas in arXiv papers right instead of 61%, and 50% instead of 25% in old
+scans. On four cores each formula takes 0.5 to 0.7 seconds, so a paper takes a
+few times as long as before, and files without formulas no longer. It needs up
+to 1.7 GB of memory for a paper, and the first time 3 GB and a download of 340 MB.
+
 ## How close it is to Marker
 
 `no_ocr` and `fast` give the same output as Marker on the test files. So do

@@ -16,6 +16,7 @@ EbookLib, which Marker uses and which is under the AGPL-3.0.
 | marker-pdf | 2.2.1 | Apache-2.0 | `crates/marker`, `crates/cli`, `crates/office`, `crates/imgops/src/ink.rs` |
 | indra-ocr | 1.3.1 | Apache-2.0 | `crates/indra` |
 | surya-ocr | 0.24.1 | Apache-2.0 | `crates/surya` |
+| PaddleX | 3.8.0 | Apache-2.0 | `crates/formulas` |
 | pdftext | 0.7.1 | Apache-2.0 | `crates/pdftext` |
 | pypdfium2 | 5.10.1 | Apache-2.0 or BSD-3-Clause | `crates/pdfium` |
 | WeasyPrint | 63.1 | BSD-3-Clause | `crates/weasy` |
@@ -47,6 +48,11 @@ EbookLib, which Marker uses and which is under the AGPL-3.0.
 | google-genai, google-auth | 2.34.0, 2.63.7 | Apache-2.0 | `crates/marker/src/services` |
 | anthropic | 0.125.0 | MIT | `crates/marker/src/services` |
 | openai | 2.54.0 | Apache-2.0 | `crates/marker/src/services` |
+
+`crates/formulas` was written from PaddleX's `inference/models/formula_recognition`
+and layout models, and from the inputs and outputs of the ONNX files. MinerU's
+code, which uses the same reader and is under a licence of its own, was not read
+for it.
 
 "Ported" is meant widely here: some of these files only give the same results
 and were written from documentation, tests and behaviour. The notices are kept
@@ -117,3 +123,6 @@ also has the texts of the C libraries in the crates, such as libwebp's licence
 - The models: Indra's are under the licence at the end of
   [licenses/indra_ocr-1.3.1.txt](licenses/indra_ocr-1.3.1.txt), Surya's under
   that of its publisher. The port downloads them from the same places as Python.
+- For `--read_formulas`, two models under the Apache License 2.0, from Hugging
+  Face: PaddlePaddle's PP-DocLayoutV4 (`PaddlePaddle/PP-DocLayoutV4_onnx`), and
+  its PP-FormulaNet plus-M in the smaller form of `opendatalab/MinerU-4.5_models_onnx`.
