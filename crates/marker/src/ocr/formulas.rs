@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 use formulas::Formulas;
 use imgops::Gray;
@@ -36,6 +36,7 @@ const WEIGHTS: File = File {
     sha256: "1a06e1d27c810ffece90908b51af070c5ee066280cc970939d62a7c00a3893dd",
     ..GRAPHS
 };
+
 fn folder(file: &File) -> PathBuf {
     cache_dir().join("marker_formulas").join(file.revision)
 }
@@ -69,11 +70,14 @@ pub fn folders() -> Result<[PathBuf; 2]> {
     Ok([folder(&LAYOUT), reader])
 }
 
-/// The models, loaded for the first page with formulas.
+/// The models, loaded for the first page with formulas. One page at a time uses
+/// them: a copy for each would take several times the memory of what else reads
+/// a page.
 #[derive(Default)]
 pub struct Reader {
     folders: OnceLock<[PathBuf; 2]>,
-    models: OnceLock<Option<Formulas>>,
+    models: Mutex<Option<Formulas>>,
+    failure: Mutex<Option<String>>,
 }
 
 impl Reader {
@@ -85,14 +89,29 @@ impl Reader {
         Ok(())
     }
 
-    /// The formulas of a page. One that cannot be read stays as Indra has it.
+    /// The formulas of a page. Indra leaves a page empty when something fails,
+    /// so a failure is kept for [`Reader::check`].
     pub fn of_page(&self, page: &Gray) -> Vec<Formula> {
-        let failed = |e: indra::Error| log::warning(&format!("Formulas are left as Indra reads them: {e}"));
-        let load = || {
-            let [layout, reader] = self.folders.get()?;
-            Formulas::load(layout, reader).map_err(failed).ok()
+        let mut models = lock(&self.models);
+        let read = |models: &mut Option<Formulas>| {
+            if models.is_none() {
+                let [layout, reader] = self.folders.get().ok_or("the models are not prepared")?;
+                *models = Some(Formulas::load(layout, reader)?);
+            }
+            models.as_ref().map_or(Ok(Vec::new()), |m| m.of_page(page))
         };
-        let models = self.models.get_or_init(load).as_ref();
-        models.and_then(|m| m.of_page(page).map_err(failed).ok()).unwrap_or_default()
+        read(&mut models).unwrap_or_else(|e: indra::Error| {
+            *lock(&self.failure) = Some(e.to_string());
+            Vec::new()
+        })
     }
+
+    /// An error if formulas could not be read since the last call.
+    pub fn check(&self) -> Result<()> {
+        lock(&self.failure).take().map_or(Ok(()), |e| Err(format!("could not read the formulas: {e}").into()))
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }

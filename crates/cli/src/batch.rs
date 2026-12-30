@@ -45,8 +45,12 @@ fn name(path: &Path) -> String {
 }
 
 /// How many files to convert at a time. More would not help a server that
-/// answers `parallel` questions at a time.
-fn worker_count(parallel: Option<usize>) -> usize {
+/// answers `parallel` questions at a time. With `formulas` each needs 2.5 GB and
+/// uses four cores.
+fn worker_count(parallel: Option<usize>, formulas: bool) -> usize {
+    if formulas {
+        return (cores::allowed() / 4).max(1);
+    }
     let cores = cores::physical().unwrap_or(4).saturating_sub(2).max(1);
     parallel.map_or(cores, |p| cores.min((p as f64 * 1.5).ceil() as usize))
 }
@@ -215,7 +219,10 @@ pub fn run(folder: Option<String>, mut values: Values) -> Result<()> {
     let most = number("max_tasks_per_worker").unwrap_or(200).max(1) as usize;
     values.insert("disable_multiprocessing".into(), json!(true));
     let needs = needs(&values);
-    let count = |parallel| if is_alone { 1 } else { given.unwrap_or_else(|| worker_count(parallel)) }.min(files.len());
+    let formulas = needs.mode == "fast" && is_set(&values, "read_formulas");
+    let count = |parallel| {
+        if is_alone { 1 } else { given.unwrap_or_else(|| worker_count(parallel, formulas)) }.min(files.len())
+    };
     let workers = if needs.server {
         // The workers use the server of this process.
         let settings = surya::Settings::from_env()?;

@@ -343,7 +343,7 @@ impl Indra {
             let doc = lib.open(path, None)?;
             Ok((lib, doc))
         };
-        self.each_page(pages.len(), open, |(lib, doc), i| {
+        let read = self.each_page(pages.len(), open, |(lib, doc), i| {
             let file = indra::PdfFile { lib, path, doc };
             let page = doc.page(pages[i])?;
             let scale = converter.page_scale(&page);
@@ -356,7 +356,9 @@ impl Indra {
                 _ => Source::Image,
             };
             Ok((state, (page_result(&read, size), source)))
-        })
+        })?;
+        self.formulas.check()?;
+        Ok(read)
     }
 
     /// The reader of formulas, if they are to be read.
@@ -376,6 +378,7 @@ impl Indra {
         let formulas = |page: &Gray| self.formulas.of_page(page);
         let formulas = self.formula_reader(read_formulas, &formulas)?;
         let read = self.ocr()?.read_page(&mut self.state(), &gray, true, false, formulas)?;
+        self.formulas.check()?;
         Ok(page_result(&read, [gray.w as f64, gray.h as f64]))
     }
 
