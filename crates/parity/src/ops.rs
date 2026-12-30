@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::io::Read;
 
-use imgops::{Border, Image};
+use imgops::{Border, Filter, Image};
 use serde_json::Value;
 
 use crate::Error;
@@ -114,6 +114,17 @@ fn run(op: &str, args: &Value, a: &[Array]) -> f64 {
             let pixels = a[0].u8().as_chunks::<3>().0.to_vec();
             let image = Image::from_vec(a[0].shape[1], a[0].shape[0], pixels);
             diff(imgops::resize_lanczos(&image, out.shape[1], out.shape[0]).data.as_flattened(), &out.u8())
+        }
+        "bilinear" | "bicubic" => {
+            let filter = if op == "bilinear" { Filter::Bilinear } else { Filter::Bicubic };
+            let image = a[0].gray();
+            let image = Image::from_vec(image.w, image.h, image.data.iter().map(|&v| [v]).collect());
+            diff(imgops::resize_pillow(&image, out.shape[1], out.shape[0], filter).data.as_flattened(), &out.u8())
+        }
+        "reduce" => diff(&imgops::reduce(&a[0].gray(), int("factors", 0), int("factors", 1)).data, &out.u8()),
+        "thumbnail" => {
+            let got = imgops::thumbnail(&a[0].gray(), args["side"].as_u64().unwrap() as usize);
+            if [got.h, got.w] != out.shape[..] { f64::INFINITY } else { diff(&got.data, &out.u8()) }
         }
         "otsu" => diff(&[imgops::otsu_level(&a[0].gray()) as f64], &out.f64()),
         "shrink_area" => {

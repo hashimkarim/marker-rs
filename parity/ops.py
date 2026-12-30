@@ -49,6 +49,25 @@ def ink():
 
 
 @group
+def pillow():
+    for i in range(1500):
+        a = page(1, 400)
+        h, w = a.shape
+        image = Image.fromarray(a)
+        size = tuple(int(v) for v in rng.integers(1, 500, 2))
+        for name in ("bilinear", "bicubic"):
+            yield name, {}, a, np.asarray(image.resize(size, getattr(Image.Resampling, name.upper())))
+        factors = tuple(int(v) for v in rng.integers(1, 9, 2))
+        yield "reduce", {"factors": factors}, a, np.asarray(image.reduce(factors))
+        side = int(rng.integers(8, 384))
+        if i % 3 == 0:  # a long line, as formulas are
+            image = image.resize((int(rng.integers(400, 6000)), int(rng.integers(5, 384))))
+        small = image.copy()
+        small.thumbnail((side, side))
+        yield "thumbnail", {"side": side}, np.asarray(image), np.asarray(small)
+
+
+@group
 def image():
     for _ in range(400):
         a = page()
