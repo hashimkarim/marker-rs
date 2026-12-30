@@ -120,12 +120,13 @@ fn without_spaces(text: &str) -> String {
 mod tests {
     use super::*;
 
+    // What PaddleX's `post_process` makes of the same texts.
     #[test]
     fn spaces_stay_only_between_letters() {
         assert_eq!(clean(r"\frac { a } { b } + \alpha x"), r"\frac{a}{b}+\alpha x");
         assert_eq!(clean(r"a \ b"), r"a\ b");
         assert_eq!(clean(r"\mathrm { \alpha x } y z"), r"\mathrm{\alpha x}yz");
-        assert_eq!(clean("\\text { 中 文 } \"x\""), "中 文 x");
+        assert_eq!(clean("\\text { 中 文 } \"x\""), " 中 文 x");
     }
 
     #[test]
